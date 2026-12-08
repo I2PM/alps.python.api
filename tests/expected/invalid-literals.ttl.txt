@@ -1,0 +1,3 @@
+model http://example.org/alps-test/literals#Model
+  subject http://example.org/alps-test/literals#S1 kind=FULLY_SPECIFIED start=false extends=- max=-
+  subject http://example.org/alps-test/literals#S2 kind=FULLY_SPECIFIED start=false extends=- max=3

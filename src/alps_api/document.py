@@ -1,0 +1,321 @@
+"""PASS documents: loading, the inferred graph, element lookup and saving."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import warnings
+import xml.parsers.expat
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypeVar
+
+import rdflib
+from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
+from rdflib.term import Node
+
+from . import _inference
+from ._iri_repair import decode, scan_rdf_xml
+from ._jsonld_repair import scan_json_ld
+from ._literal_check import check as check_literals
+from .elements import VIEW_TYPES, PassElement, ProcessModel
+from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
+from .vocab import StandardPass
+
+log = logging.getLogger("alps_api")
+
+E = TypeVar("E", bound=PassElement)
+
+_ELEMENT = URIRef(StandardPass.PASSProcessModelElement)
+_ID = URIRef(StandardPass.hasModelComponentID)
+
+
+class PassDocument:
+    """A PASS document: an RDF graph holding process models and their elements.
+
+    ``raw_graph`` holds exactly the document's statements; ``graph`` adds what they entail over the bundled
+    ontologies (class and property hierarchies, inverse properties). Element views read ``graph``; changes go to
+    ``raw_graph``, and ``graph`` follows them.
+    """
+
+    def __init__(self, raw: Graph, base_iri: str, load_issues: list[LoadIssue] | None = None):
+        self._raw = raw
+        self._base_iri = base_iri
+        self._load_issues = list(load_issues or [])
+        self._inferred: Graph | None = None
+        self._hierarchy: _inference.Hierarchy | None = None
+        self._views: dict[URIRef, PassElement] = {}
+
+    # ---------------------------------------------------------------- creating and loading
+
+    @classmethod
+    def create(cls, base_iri: str) -> PassDocument:
+        """An empty document whose new elements get IRIs ``base_iri#id``."""
+        raw = Graph()
+        raw.add((URIRef(base_iri), RDF.type, OWL.Ontology))
+        return cls(raw, base_iri)
+
+    @classmethod
+    def load(cls, path: str | Path, *, iri_handling: IriHandling = IriHandling.REPAIR,
+             on_issue: Callable[[LoadIssue], None] | None = None) -> PassDocument:
+        """Loads a document from a file. The format is taken from the content and the file name.
+
+        Invalid IRIs are repaired and reported (``load_issues``), or refused with ``IriHandling.STRICT``.
+        """
+        path = Path(path)
+        data = path.read_bytes()
+        fmt = _detect_format(path, data)
+        if fmt is None:
+            raise UnreadableDocumentError(f"Unknown RDF format: {path}")
+        return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path))
+
+    @classmethod
+    def loads(cls, data: str | bytes, fmt: RdfFormat, base_iri: str, *,
+              iri_handling: IriHandling = IriHandling.REPAIR,
+              on_issue: Callable[[LoadIssue], None] | None = None) -> PassDocument:
+        """Loads a document from a string or bytes in the given format."""
+        raw = data.encode("utf-8") if isinstance(data, str) else data
+        return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri)
+
+    @classmethod
+    def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
+               on_issue: Callable[[LoadIssue], None] | None, source: str) -> PassDocument:
+        issues: list[LoadIssue] = []
+        graph = Graph()
+        repair = iri_handling is IriHandling.REPAIR
+        text: str | None = None
+        if fmt is RdfFormat.RDF_XML:
+            scan = scan_rdf_xml(decode(data), repair=repair)
+        elif fmt is RdfFormat.JSON_LD:
+            scan = scan_json_ld(data.decode("utf-8-sig"), repair=repair)
+        else:
+            scan = None
+        if scan is not None:
+            issues += scan.issues
+            if iri_handling is IriHandling.STRICT and scan.issues:
+                raise InvalidIriError(scan.issues)
+            text = scan.text
+        if fmt is RdfFormat.RDF_XML and text is not None:
+            _require_qualified_root(text, source)
+        with _quiet_rdflib():
+            try:
+                if text is not None:
+                    graph.parse(data=text, format=fmt.value, publicID=base_iri)
+                else:
+                    graph.parse(data=data, format=fmt.value, publicID=base_iri)
+                    text = data.decode("utf-8", errors="replace")
+            except Exception as e:  # rdflib raises many kinds (SAX, syntax, type errors)
+                raise UnreadableDocumentError(f"Not a readable {fmt.name} document: {source}: {e}") from e
+            issues += check_literals(graph, text)
+        for issue in issues:
+            if on_issue:
+                on_issue(issue)
+        if issues:
+            log.warning("Loaded %s with %d issue(s); first: %s", source, len(issues), issues[0].message)
+        declared = sorted(str(s) for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef))
+        return cls(graph, declared[0] if declared else base_iri, issues)
+
+    # ---------------------------------------------------------------- reading
+
+    @property
+    def base_iri(self) -> str:
+        """The ontology IRI the document declares, or the IRI it was loaded or created with."""
+        return self._base_iri
+
+    @property
+    def load_issues(self) -> list[LoadIssue]:
+        """What loading found: repaired or invalid IRIs."""
+        return list(self._load_issues)
+
+    @property
+    def raw_graph(self) -> Graph:
+        """The document's own statements, without inferences. Change it only through the element views."""
+        return self._raw
+
+    @property
+    def graph(self) -> Graph:
+        """The document's statements plus inferences over the bundled ontologies (read only)."""
+        if self._inferred is None:
+            self._hierarchy = _inference.hierarchy_for(self._raw)
+            self._inferred = _inference.materialize(self._raw, self._hierarchy)
+        return self._inferred
+
+    @property
+    def process_models(self) -> list[ProcessModel]:
+        return self.elements(ProcessModel)
+
+    def elements(self, kind: type[E] = PassElement) -> list[E]:  # type: ignore[assignment]
+        """All PASS elements of a kind described in this document, e.g. ``elements(Subject)``, sorted by IRI."""
+        graph = self.graph
+        result = []
+        for node in set(graph.subjects(RDF.type, _ELEMENT)):
+            if isinstance(node, URIRef) and (node, None, None) in self._raw:
+                view = self._view(node)
+                if isinstance(view, kind):
+                    result.append(view)
+        return sorted(result, key=lambda e: e.iri)
+
+    def element(self, iri: str) -> PassElement | None:
+        node = URIRef(iri)
+        return self._view(node) if (node, RDF.type, _ELEMENT) in self.graph else None
+
+    def element_by_id(self, element_id: str) -> PassElement | None:
+        """The element whose hasModelComponentID equals the id; with several, the one with the smallest IRI."""
+        found = sorted(str(s) for s, o in self._raw.subject_objects(_ID)
+                       if isinstance(s, URIRef) and isinstance(o, Literal) and str(o) == element_id)
+        return self._view(URIRef(found[0])) if found else None
+
+    def label_of(self, iri: str) -> str | None:
+        """The label of any resource, e.g. a class the model defines (rdfs:label, else hasModelComponentLabel)."""
+        node = URIRef(iri)
+        for prop in (RDFS.label, URIRef(StandardPass.hasModelComponentLabel)):
+            labels = sorted(str(o) for o in self._raw.objects(node, prop) if isinstance(o, Literal))
+            if labels:
+                return labels[0]
+        return None
+
+    # ---------------------------------------------------------------- editing
+
+    def create_process_model(self, element_id: str) -> ProcessModel:
+        """Creates a process model with the IRI ``base_iri#element_id``."""
+        node = URIRef(f"{self._base_iri.rstrip('#')}#{element_id}")
+        if (node, None, None) in self._raw:
+            raise ValueError(f"An element with IRI {node} already exists")
+        self._add((node, RDF.type, OWL.NamedIndividual))
+        self._add((node, RDF.type, URIRef(StandardPass.PASSProcessModel)))
+        self._add((node, _ID, Literal(element_id)))
+        return self._view(node)  # type: ignore[return-value]
+
+    # ---------------------------------------------------------------- saving
+
+    def save(self, path: str | Path, fmt: RdfFormat | None = None, *, links: Links = Links.BOTH_DIRECTIONS) -> None:
+        """Saves the document. The format defaults to the one the file name suggests.
+
+        By default links are written in both directions (see ``Links``); ``Links.AS_STATED`` writes exactly the
+        document's statements.
+        """
+        path = Path(path)
+        fmt = fmt or RdfFormat.from_file_name(path)
+        if fmt is None:
+            raise ValueError(f"Cannot tell the format from the file name: {path}")
+        path.write_bytes(self.serialize(fmt, links=links))
+
+    def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:
+        graph = self._raw
+        if links is Links.BOTH_DIRECTIONS:
+            self.graph  # computes the hierarchy
+            graph = _inference.with_inverse_links(self._raw, self._hierarchy)  # type: ignore[arg-type]
+        return graph.serialize(format=fmt.value, encoding="utf-8")
+
+    # ---------------------------------------------------------------- internals for the views
+
+    def _view(self, node: URIRef) -> PassElement:
+        view = self._views.get(node)
+        if view is None:
+            view = self._views[node] = self._select_view(node)(self, node)
+        return view
+
+    def _select_view(self, node: URIRef) -> type[PassElement]:
+        graph = self.graph
+        hierarchy = self._hierarchy
+        assert hierarchy is not None
+        matching = [(URIRef(t), cls) for t, cls in VIEW_TYPES if (node, RDF.type, URIRef(t)) in graph]
+        for type_node, cls in matching:
+            if not any(other != type_node and hierarchy.is_subclass_of(other, type_node) for other, _ in matching):
+                return cls
+        return PassElement
+
+    def _changed(self, type_changed: bool) -> None:
+        self._inferred = None
+        if type_changed:
+            self._views.clear()
+
+    def _add(self, triple: tuple[Node, Node, Node]) -> None:
+        self._raw.add(triple)
+        self._changed(triple[1] == RDF.type or triple[1] in (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf))
+
+    def _remove(self, triple: tuple[Node, Node, Node]) -> None:
+        self._raw.remove(triple)
+        self._changed(triple[1] == RDF.type)
+
+    def _remove_links(self, subject: Node, prop: URIRef, obj: Node | None) -> None:
+        """Removes ``subject prop obj`` (obj None: all values) in every form the document states it: directly, with
+        a sub-property, or in the inverse direction. Otherwise the inference would bring it back."""
+        self.graph  # computes the hierarchy
+        hierarchy = self._hierarchy
+        assert hierarchy is not None
+        for stated in set(self._raw.predicates()):
+            for entailed, inverse in hierarchy.entailed(stated):
+                if entailed != prop:
+                    continue
+                if not inverse:
+                    self._raw.remove((subject, stated, obj))
+                elif not isinstance(obj, Literal):
+                    self._raw.remove((obj, stated, subject))
+        self._changed(False)
+
+
+@contextlib.contextmanager
+def _quiet_rdflib():
+    """Parses without rdflib's literal normalization and its noise.
+
+    rdflib normally rewrites lexical forms while parsing ("P1DT" becomes "P1D"), which would change the document's
+    data and hide invalid values; and it logs a traceback for every literal it cannot convert, which are reported as
+    LoadIssues instead.
+    """
+    term_log = logging.getLogger("rdflib.term")
+    level = term_log.level
+    normalize = rdflib.NORMALIZE_LITERALS
+    term_log.setLevel(logging.CRITICAL)
+    rdflib.NORMALIZE_LITERALS = False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            yield
+    finally:
+        rdflib.NORMALIZE_LITERALS = normalize
+        term_log.setLevel(level)
+
+
+class _RootFound(Exception):
+    pass
+
+
+def _require_qualified_root(text: str, source: str) -> None:
+    """RDF/XML needs a namespaced root element (rdf:RDF or a typed node); rdflib would read any other XML file,
+    such as an HTML export, as an empty model."""
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+    root: list[str] = []
+
+    def start(name: str, _attributes: dict) -> None:
+        root.append(name)
+        raise _RootFound
+
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(text, True)
+    except _RootFound:
+        pass
+    except xml.parsers.expat.ExpatError as e:
+        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: {e}") from e
+    if root and " " not in root[0]:
+        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: the root element <{root[0]}> "
+                                      "has no namespace")
+
+
+def _detect_format(path: Path, data: bytes) -> RdfFormat | None:
+    """Turtle and N-Triples by extension; otherwise the content decides ('<' RDF/XML, '[' or '{' JSON-LD), so an
+    .owl file that Protégé saved as JSON-LD is read correctly."""
+    by_name = RdfFormat.from_file_name(path)
+    if by_name in (RdfFormat.TURTLE, RdfFormat.N_TRIPLES):
+        return by_name
+    start = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+    for b in start[:4096]:
+        if b in (0, 0xFE, 0xFF) or chr(b).isspace():
+            continue
+        if b == ord("<"):
+            return RdfFormat.RDF_XML
+        if b in (ord("["), ord("{")):
+            return RdfFormat.JSON_LD
+        break
+    return by_name

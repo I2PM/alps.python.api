@@ -1,0 +1,7 @@
+* text=auto
+*.py text eol=lf
+*.java text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+tests/data/** -text
+src/alps_api/resources/** -text

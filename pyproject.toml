@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "alps-python-api"
+version = "0.1.0.dev0"
+description = "Load, inspect, edit and save subject-oriented process models (PASS) as defined by the Standard PASS and ALPS ontologies, built on rdflib."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "rdflib>=7.1,<8",
+]
+
+[project.optional-dependencies]
+validation = ["pyshacl>=0.30"]
+dev = ["pytest>=8", "pyshacl>=0.30"]
+
+[project.urls]
+Source = "https://github.com/I2PM/alps.python.api"
+"Java counterpart" = "https://github.com/I2PM/alps.java.api"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/alps_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

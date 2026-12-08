@@ -1,0 +1,2 @@
+model http://example.org/models/SID%2018#%5BTest%5D_Model
+  subject http://example.org/models/SID%2018#%5BTest%5D_Subject kind=FULLY_SPECIFIED start=false extends=- max=-

@@ -1,0 +1,98 @@
+# alps.python.api
+
+A Python library to load, inspect, edit and save **subject-oriented process models** in the PASS standard: the
+[Standard PASS ontology](https://github.com/I2PM/Standard-PASS-Ontology), extended by the
+[Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
+counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
+
+> **Status: skeleton (0.1.0.dev0), not released.** Loading, inference, the typed views and saving work and read every
+> test and real model exactly as alps.java.api 1.1.0 does. Not there yet: typed creation methods (only process
+> models and generic links), validation, snapshots, SiSi. The API may still change.
+
+## Quick start
+
+```python
+from alps_api import PassDocument, Subject, StateKind, StandardPass
+
+doc = PassDocument.load("order-process.owl")      # RDF/XML, JSON-LD, Turtle, N-Triples
+
+for model in doc.process_models:
+    for subject in model.subjects:
+        print(subject.label, subject.kind, subject.is_start_subject)
+        behavior = subject.base_behavior
+        for state in behavior.states:
+            for t in state.outgoing_transitions:
+                print("  ", state.label, t.kind.name, "->", t.target.label, t.message_type, t.partner)
+
+shop = doc.element_by_id("Shop")
+state.value("http://www.imi.kit.edu/abstract-pass-ont#hasSimpleSimDurationMeanValue")   # e.g. "PT5M"
+behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inverse is read automatically
+
+doc.save("out.owl")                                     # links in both directions; Links.AS_STATED for exact output
+```
+
+Names follow Python conventions (`subject.base_behavior`, `state.outgoing_transitions`), but the concepts, kinds
+and rules are those of the Java library: what one reads from a model, the other reads too.
+
+## Features
+
+- Load RDF/XML, JSON-LD, Turtle and N-Triples; RDF/XML and JSON-LD are told apart by content, so an `.owl` file
+  that Protégé saved as JSON-LD loads too. Save in any of them.
+- Typed views for process models, layers, subjects, behaviors, states, transitions, conditions, message
+  specifications and message exchanges, with kinds (enums) instead of a class per ontology class.
+- Reading through inference over the bundled ontologies: class and property hierarchies, and every
+  `owl:inverseOf` pair, so links read from both ends however the file states them.
+- Saving writes links in both directions by default, and is stable (saving a saved file changes nothing).
+- Tolerant loading: invalid IRIs written by PASS tools (`...#[Test]_Model`, `.../SID 18`) are repaired the same
+  way as in Java and reported, or refused with `IriHandling.STRICT`. Values that do not match their datatype (a
+  duration `P1DT`) are kept unchanged and reported; rdflib's own normalization of values is switched off while
+  loading, so nothing in the data changes.
+- `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
+- One dependency: rdflib. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
+
+## Design
+
+| Module | Purpose |
+|---|---|
+| `alps_api.document` | `PassDocument`: loading, the raw and the inferred graph, element lookup, saving |
+| `alps_api.elements` | The typed views and the kinds |
+| `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
+| `alps_api.issues` | Formats, options, load issues and errors |
+| `alps_api._inference`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
+
+As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
+`doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule
+set (subclasses, sub-properties, inverses), materialized in Python; no general OWL reasoner is needed. Owlready2 was
+not used because it keeps its own store and rewrites files, so it could not keep unknown data and invalid IRIs as
+they are.
+
+## Same results as alps.java.api
+
+`tests/model_summary.py` and `tools/JavaSummary.java` write the same canonical summary of a model: every subject,
+behavior, state and transition with kinds, initial and end states, sources, targets, messages, partners and
+timeouts. `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
+Python gives the same. To compare any folder of models:
+
+```sh
+python tools/compare_with_java.py --jar alps-java-api-1.1.0-all.jar path/to/models
+```
+
+On 2026-12-09 all 35 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
+and the test models) read the same, including which files cannot be read.
+
+## Development
+
+```sh
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"      # .venv/bin/python on Linux and macOS
+.venv/Scripts/python -m pytest
+```
+
+Real models: set `ALPS_REAL_MODELS` to one or more folders (separated by `;` on Windows, `:` elsewhere) and run
+`pytest tests/test_real_models.py`. After replacing an ontology file, run `python tools/generate_vocab.py`.
+
+Requires Python 3.10 or later (developed with 3.14).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

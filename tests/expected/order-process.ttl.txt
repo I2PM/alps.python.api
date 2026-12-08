@@ -1,0 +1,16 @@
+model http://example.org/alps-test/order-process#OrderProcess "Order process"
+  layer http://example.org/alps-test/order-process#BaseLayer kind=STANDARD priority=1 extends=[]
+  layer http://example.org/alps-test/order-process#GuardLayer kind=STANDARD priority=2 extends=[http://example.org/alps-test/order-process#BaseLayer]
+  subject http://example.org/alps-test/order-process#Customer "Customer" kind=FULLY_SPECIFIED start=true extends=- max=1
+    behavior http://example.org/alps-test/order-process#SBD_Customer kind=BASE initial=http://example.org/alps-test/order-process#C_SendOrder ends=[http://example.org/alps-test/order-process#C_Done]
+      state http://example.org/alps-test/order-process#C_Done "Done" kind=DO initial=false end=true out=[]
+      state http://example.org/alps-test/order-process#C_SendOrder "Send order" kind=SEND initial=true end=false out=[http://example.org/alps-test/order-process#C_T1]
+      transition http://example.org/alps-test/order-process#C_T1 kind=SEND alps=NONE source=http://example.org/alps-test/order-process#C_SendOrder target=http://example.org/alps-test/order-process#C_Done condition=SEND message=http://example.org/alps-test/order-process#OrderMessage partner=http://example.org/alps-test/order-process#Shop timeout=-
+  subject http://example.org/alps-test/order-process#Shop "Shop" kind=FULLY_SPECIFIED start=false extends=- max=-
+    behavior http://example.org/alps-test/order-process#SBD_Shop kind=BASE initial=http://example.org/alps-test/order-process#S_Receive ends=[http://example.org/alps-test/order-process#S_Handle]
+      state http://example.org/alps-test/order-process#S_Handle "Handle order" kind=DO initial=false end=true out=[]
+      state http://example.org/alps-test/order-process#S_Receive "Receive order" kind=RECEIVE initial=true end=false out=[http://example.org/alps-test/order-process#S_T1]
+      transition http://example.org/alps-test/order-process#S_T1 kind=RECEIVE alps=NONE source=http://example.org/alps-test/order-process#S_Receive target=http://example.org/alps-test/order-process#S_Handle condition=RECEIVE message=http://example.org/alps-test/order-process#OrderMessage partner=http://example.org/alps-test/order-process#Customer timeout=-
+  subject http://example.org/alps-test/order-process#Shop_Guard kind=GUARD_EXTENSION start=false extends=http://example.org/alps-test/order-process#Shop max=-
+  message http://example.org/alps-test/order-process#OrderMessage "Order"
+  exchange http://example.org/alps-test/order-process#OrderExchange sender=http://example.org/alps-test/order-process#Customer receiver=http://example.org/alps-test/order-process#Shop message=http://example.org/alps-test/order-process#OrderMessage
