@@ -34,6 +34,16 @@ from .issues import (
     RdfFormat,
     UnreadableDocumentError,
 )
+from .snapshot import (
+    ElementSnapshot,
+    MessageExchangeSnapshot,
+    MessageSpecificationSnapshot,
+    ProcessSnapshot,
+    StateSnapshot,
+    SubjectBehaviorSnapshot,
+    SubjectSnapshot,
+    TransitionSnapshot,
+)
 from .validation import Check, Severity, ValidationIssue, ValidationOptions, ValidationReport
 from .vocab import Alps, StandardPass
 
@@ -45,4 +55,6 @@ __all__ = [
     "SubjectKind", "BehaviorKind", "StateKind", "TransitionKind", "AlpsTransitionType", "ConditionKind", "LayerKind",
     "RdfFormat", "IriHandling", "Links", "LoadIssue", "LoadIssueKind", "InvalidIriError", "UnreadableDocumentError", "StandardPass", "Alps",
     "Check", "Severity", "ValidationIssue", "ValidationOptions", "ValidationReport",
+    "ProcessSnapshot", "ElementSnapshot", "SubjectSnapshot", "SubjectBehaviorSnapshot", "StateSnapshot",
+    "TransitionSnapshot", "MessageSpecificationSnapshot", "MessageExchangeSnapshot",
 ]

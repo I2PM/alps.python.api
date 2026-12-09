@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from alps_api import PassDocument, PassElement
+from alps_api.elements import iso_duration
 
 
 def _sorted(elements: Iterable[PassElement]) -> list:
@@ -65,6 +66,29 @@ def summarize(doc: PassDocument) -> str:
         for x in _sorted(m.message_exchanges):
             out.append(f"  exchange {x.iri} sender={_iri(x.sender)} receiver={_iri(x.receiver)}"
                        f" message={_iri(x.message_type)}")
+        snap = m.snapshot()
+        out.append(f"  snapshot size={len(snap)} start={_iris(snap.start_subjects)}")
+        for s in snap.subjects:
+            out.append(f"    snap-subject {s.iri} kind={s.kind.name} base={_iri(s.base_behavior)}"
+                       f" behaviors={_iris(s.behaviors)} in={_iris(s.incoming_message_exchanges)}"
+                       f" out={_iris(s.outgoing_message_exchanges)} refs={_iri(s.referenced_subject)}")
+            for b in s.behaviors:
+                out.append(f"      snap-behavior {b.iri} initial={_iri(b.initial_state)} ends={_iris(b.end_states)}"
+                           f" states={len(b.states)} transitions={len(b.transitions)}")
+                for st in b.states:
+                    out.append(f"        snap-state {st.iri} containing={_iri(st.containing_state)}"
+                               f" inner={_iris(st.inner_states)} initialInner={_iri(st.initial_inner_state)}"
+                               f" out={_iris(st.outgoing_transitions)} in={_iris(st.incoming_transitions)}")
+                for t in b.transitions:
+                    duration = t.timeout_duration
+                    out.append(f"        snap-transition {t.iri} source={_iri(t.source)} target={_iri(t.target)}"
+                               f" message={_iri(t.message_type)} partner={_iri(t.partner)}"
+                               f" exchange={_iri(t.message_exchange)}"
+                               f" duration={iso_duration(duration) if duration is not None else '-'}")
+                    if t.is_send:
+                        out.append(f"          receives={_iris(snap.matching_receives(t))}")
+                    if t.is_receive:
+                        out.append(f"          sends={_iris(snap.matching_sends(t))}")
     for i in doc.validate():
         message = i.message.replace("\n", " ")
         out.append(f"issue {i.severity.name} {i.rule} {i.element_iri} | {message}")

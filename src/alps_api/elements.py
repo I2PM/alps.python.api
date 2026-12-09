@@ -15,7 +15,7 @@ from datetime import timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, TypeVar
 
-from rdflib import RDF, RDFS, XSD, Literal, URIRef
+from rdflib import RDF, XSD, Literal, URIRef
 
 from .vocab import Alps, StandardPass
 
@@ -150,14 +150,18 @@ class PassElement:
         """The model component ID (hasModelComponentID)."""
         return self._string(_u(_SP.hasModelComponentID))
 
+    @id.setter
+    def id(self, value: str | None) -> None:
+        """Replaces the model component ID; None removes it. The IRI does not change."""
+        self._set_string(_u(_SP.hasModelComponentID), value)
+
     @property
     def labels(self) -> dict[str, str]:
-        """All labels by language tag ('' for none), from rdfs:label and hasModelComponentLabel."""
+        """All labels (hasModelComponentLabel) by language tag ('' for none)."""
         result: dict[str, str] = {}
-        for prop in (RDFS.label, _u(_SP.hasModelComponentLabel)):
-            for o in sorted(self._graph().objects(self._node, prop), key=str):
-                if isinstance(o, Literal):
-                    result.setdefault(o.language or "", str(o))
+        for o in sorted(self._graph().objects(self._node, _u(_SP.hasModelComponentLabel)), key=str):
+            if isinstance(o, Literal):
+                result.setdefault(o.language or "", str(o))
         return result
 
     @property
@@ -173,14 +177,21 @@ class PassElement:
 
     @property
     def comment(self) -> str | None:
-        return self._string(_u(_SP.hasModelComponentComment)) or self._string(RDFS.comment)
+        """The hasModelComponentComment value."""
+        return self._string(_u(_SP.hasModelComponentComment))
+
+    @comment.setter
+    def comment(self, value: str | None) -> None:
+        """Replaces the comment; None removes it."""
+        self._set_string(_u(_SP.hasModelComponentComment), value)
 
     @property
     def type_iris(self) -> set[str]:
-        """All types, stated and inferred."""
-        return {str(t) for t in self._graph().objects(self._node, RDF.type) if isinstance(t, URIRef)}
+        """The IRIs of the types stated for this element in the document (not inferred ones; see has_type)."""
+        return {str(t) for t in self._doc.raw_graph.objects(self._node, RDF.type) if isinstance(t, URIRef)}
 
     def has_type(self, type_iri: str) -> bool:
+        """Whether the element has this type, directly or through the ontologies' class hierarchy."""
         return (self._node, RDF.type, URIRef(type_iri)) in self._graph()
 
     @property
@@ -223,12 +234,14 @@ class PassElement:
             self._doc._add((self._node, prop, literal))
 
     def set_label(self, text: str | None, language: str = "") -> None:
-        """Replaces the label in one language (rdfs:label); None removes it."""
-        for o in list(self._doc.raw_graph.objects(self._node, RDFS.label)):
-            if isinstance(o, Literal) and (o.language or "") == language:
-                self._doc._remove((self._node, RDFS.label, o))
+        """Sets the label (hasModelComponentLabel) for one language ('' for untagged), replacing any previous label
+        in that language; None removes it."""
+        prop = _u(_SP.hasModelComponentLabel)
+        for o in list(self._doc.raw_graph.objects(self._node, prop)):
+            if isinstance(o, Literal) and (o.language or "").lower() == language.lower():
+                self._doc._remove((self._node, prop, o))
         if text is not None:
-            self._doc._add((self._node, RDFS.label, Literal(text, lang=language or None)))
+            self._doc._add((self._node, prop, Literal(text, lang=language or None)))
 
     def add_related(self, property_iri: str, target: PassElement) -> None:
         """Adds a link to another element of the same document; the reverse of an inverse property is automatic."""
@@ -274,6 +287,11 @@ class PassElement:
 
     def _remove_incoming(self, prop: URIRef) -> None:
         self._doc._remove_links(None, prop, self._node)
+
+    def _set_string(self, prop: URIRef, value: str | None) -> None:
+        self._remove_all(prop)
+        if value is not None:
+            self._doc._add((self._node, prop, Literal(value)))
 
     def _set_integer(self, prop: URIRef, value: int | None, datatype: URIRef) -> None:
         self._remove_all(prop)
@@ -438,6 +456,12 @@ class ProcessModel(InteractionContainer):
     def start_subjects(self) -> list[Subject]:
         return self._union(self._objects(_u(_SP.hasStartSubject), Subject),
                            [s for s in self.subjects if s.is_start_subject])
+
+    def snapshot(self):
+        """An immutable plain-Python copy of this model for fast runtime use (see alps_api.snapshot)."""
+        from .snapshot import ProcessSnapshot
+
+        return ProcessSnapshot(self)
 
     def create_layer(self, element_id: str, kind: LayerKind = LayerKind.STANDARD) -> ModelLayer:
         """Adds a new layer to this model."""

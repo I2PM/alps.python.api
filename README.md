@@ -5,10 +5,10 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, editing, saving and
-> validation work, and give exactly the results of alps.java.api 1.1.0: on every test and real model when reading
-> and validating, and statement for statement when editing. Not there yet: snapshots, SiSi. The API may still
-> change.
+> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, editing, saving,
+> validation and snapshots work, and give exactly the results of alps.java.api 1.1.0: on every test and real model
+> when reading, validating and taking snapshots, and statement for statement when editing. Not there yet: SiSi.
+> The API may still change.
 
 ## Quick start
 
@@ -74,6 +74,10 @@ and rules are those of the Java library: what one reads from a model, the other 
   transitions that do not fit their state) and interaction (sends without receives and the other way round). It
   runs only when asked, or on load or save if switched on (`ValidationOptions`), and can refuse to save a model
   with errors.
+- Snapshots (`model.snapshot()`): immutable plain-Python copies of a model whose objects point to each other
+  directly, for programs that read a model many times, such as a workflow engine or a simulator. Walking all
+  transitions of a model takes microseconds instead of milliseconds. `snap.matching_receives(send)` finds where a
+  sent message can be received.
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
 - Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
 
@@ -86,6 +90,7 @@ and rules are those of the Java library: what one reads from a model, the other 
 | `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
 | `alps_api.issues` | Formats, options, load issues and errors |
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
+| `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api._inference`, `_validator`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
@@ -98,7 +103,8 @@ they are.
 
 `tests/model_summary.py` and `tools/JavaSummary.java` write the same canonical summary of a model: every subject,
 behavior, state and transition with kinds, initial and end states, sources, targets, messages, partners and
-timeouts, and every validation finding with its severity, rule and message. `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
+timeouts, every validation finding with its severity, rule and message, and the model's snapshot (links,
+nesting, timeouts as durations, matching sends and receives). `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
 Python gives the same. To compare any folder of models:
 
 ```sh
@@ -107,7 +113,7 @@ python tools/compare_with_java.py --jar alps-java-api-1.1.0-all.jar path/to/mode
 
 On 2026-12-09 all 36 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
 and the test models) read the same, including which files cannot be read, and gave the same validation findings
-(454 on the 26 readable real models, from 27 rules).
+(454 on the 26 readable real models, from 27 rules) and the same snapshots.
 
 For editing, `tools/JavaEditScenario.java` and `tests/test_editing.py` run the same script (building a model with
 every create and set operation, and deleting a subject of a loaded model); the saved statements must be identical,

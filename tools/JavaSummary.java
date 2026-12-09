@@ -1,4 +1,5 @@
 import net.i2pm.alps.api.*;
+import net.i2pm.alps.snapshot.*;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -70,6 +71,32 @@ public class JavaSummary {
                 out.add("  exchange " + x.iri() + " sender=" + iri(x.sender()) + " receiver=" + iri(x.receiver())
                         + " message=" + iri(x.messageType()));
             }
+            ProcessSnapshot snap = m.snapshot();
+            out.add("  snapshot size=" + snap.size() + " start=" + snaps(snap.startSubjects()));
+            for (SubjectSnapshot s : snap.subjects()) {
+                out.add("    snap-subject " + s.iri() + " kind=" + s.kind() + " base=" + snap(s.baseBehavior())
+                        + " behaviors=" + snaps(s.behaviors()) + " in=" + snaps(s.incomingMessageExchanges())
+                        + " out=" + snaps(s.outgoingMessageExchanges()) + " refs=" + snap(s.referencedSubject()));
+                for (SubjectBehaviorSnapshot b : s.behaviors()) {
+                    out.add("      snap-behavior " + b.iri() + " initial=" + snap(b.initialState()) + " ends="
+                            + snaps(b.endStates()) + " states=" + b.states().size() + " transitions="
+                            + b.transitions().size());
+                    for (StateSnapshot st : b.states()) {
+                        out.add("        snap-state " + st.iri() + " containing=" + snap(st.containingState())
+                                + " inner=" + snaps(st.innerStates()) + " initialInner="
+                                + snap(st.initialInnerState()) + " out=" + snaps(st.outgoingTransitions())
+                                + " in=" + snaps(st.incomingTransitions()));
+                    }
+                    for (TransitionSnapshot t : b.transitions()) {
+                        out.add("        snap-transition " + t.iri() + " source=" + snap(t.source()) + " target="
+                                + snap(t.target()) + " message=" + snap(t.messageType()) + " partner="
+                                + snap(t.partner()) + " exchange=" + snap(t.messageExchange()) + " duration="
+                                + t.timeoutDuration().map(Object::toString).orElse("-"));
+                        if (t.isSend()) out.add("          receives=" + snaps(snap.matchingReceives(t)));
+                        if (t.isReceive()) out.add("          sends=" + snaps(snap.matchingSends(t)));
+                    }
+                }
+            }
         }
         for (ValidationIssue i : doc.validate().issues()) {
             out.add("issue " + i.severity() + " " + i.rule() + " " + i.elementIri() + " | "
@@ -92,6 +119,15 @@ public class JavaSummary {
 
     static String iris(List<? extends PassElement> list) {
         return "[" + String.join(",", list.stream().map(PassElement::iri).sorted().toList()) + "]";
+    }
+
+    static String snap(Optional<? extends net.i2pm.alps.snapshot.ElementSnapshot> e) {
+        return e.map(net.i2pm.alps.snapshot.ElementSnapshot::iri).orElse("-");
+    }
+
+    static String snaps(List<? extends net.i2pm.alps.snapshot.ElementSnapshot> list) {
+        return "[" + String.join(",", list.stream().map(net.i2pm.alps.snapshot.ElementSnapshot::iri).sorted().toList())
+                + "]";
     }
 
     static String num(OptionalInt n) {

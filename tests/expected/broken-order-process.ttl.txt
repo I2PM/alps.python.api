@@ -14,6 +14,20 @@ model http://example.org/alps-test/order-process#OrderProcess "Order process"
   subject http://example.org/alps-test/order-process#Shop_Guard kind=GUARD_EXTENSION start=false extends=http://example.org/alps-test/order-process#Shop max=-
   message http://example.org/alps-test/order-process#OrderMessage "Order"
   exchange http://example.org/alps-test/order-process#OrderExchange sender=http://example.org/alps-test/order-process#Customer receiver=http://example.org/alps-test/order-process#Shop message=http://example.org/alps-test/order-process#OrderMessage
+  snapshot size=13 start=[http://example.org/alps-test/order-process#Customer]
+    snap-subject http://example.org/alps-test/order-process#Customer kind=FULLY_SPECIFIED base=http://example.org/alps-test/order-process#SBD_Customer behaviors=[http://example.org/alps-test/order-process#SBD_Customer] in=[] out=[http://example.org/alps-test/order-process#OrderExchange] refs=-
+      snap-behavior http://example.org/alps-test/order-process#SBD_Customer initial=http://example.org/alps-test/order-process#C_SendOrder ends=[http://example.org/alps-test/order-process#C_Done] states=2 transitions=1
+        snap-state http://example.org/alps-test/order-process#C_Done containing=- inner=[] initialInner=- out=[] in=[http://example.org/alps-test/order-process#C_T1]
+        snap-state http://example.org/alps-test/order-process#C_SendOrder containing=- inner=[] initialInner=- out=[] in=[]
+        snap-transition http://example.org/alps-test/order-process#C_T1 source=- target=http://example.org/alps-test/order-process#C_Done message=http://example.org/alps-test/order-process#OrderMessage partner=http://example.org/alps-test/order-process#Shop exchange=- duration=-
+          receives=[http://example.org/alps-test/order-process#S_T1]
+    snap-subject http://example.org/alps-test/order-process#Shop kind=FULLY_SPECIFIED base=http://example.org/alps-test/order-process#SBD_Shop behaviors=[http://example.org/alps-test/order-process#SBD_Shop] in=[http://example.org/alps-test/order-process#OrderExchange] out=[] refs=-
+      snap-behavior http://example.org/alps-test/order-process#SBD_Shop initial=http://example.org/alps-test/order-process#S_Receive ends=[http://example.org/alps-test/order-process#S_Handle] states=2 transitions=1
+        snap-state http://example.org/alps-test/order-process#S_Handle containing=- inner=[] initialInner=- out=[] in=[http://example.org/alps-test/order-process#S_T1]
+        snap-state http://example.org/alps-test/order-process#S_Receive containing=- inner=[] initialInner=- out=[http://example.org/alps-test/order-process#S_T1] in=[]
+        snap-transition http://example.org/alps-test/order-process#S_T1 source=http://example.org/alps-test/order-process#S_Receive target=http://example.org/alps-test/order-process#S_Handle message=http://example.org/alps-test/order-process#OrderMessage partner=http://example.org/alps-test/order-process#Customer exchange=- duration=-
+          sends=[http://example.org/alps-test/order-process#C_T1]
+    snap-subject http://example.org/alps-test/order-process#Shop_Guard kind=GUARD_EXTENSION base=- behaviors=[] in=[] out=[] refs=http://example.org/alps-test/order-process#Shop
 issue ERROR disjoint-types http://example.org/alps-test/order-process#C_Done | State 'C_Done': is both DoState and SendState, which the ontology declares disjoint
 issue ERROR disjoint-types http://example.org/alps-test/order-process#C_Done | State 'C_Done': is both EndState and SendState, which the ontology declares disjoint
 issue ERROR receive-transition-source http://example.org/alps-test/order-process#S_T1 | Transition 'S_T1': A receive transition must start at a receive state (found State 'S_Receive')
