@@ -32,7 +32,7 @@ behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inv
 # editing: elements are created by what contains them
 from alps_api import StateKind
 doc = PassDocument.create("http://example.org/order")
-layer = doc.create_process_model("Order").create_layer("Base")
+layer = doc.create_process_model("OrderProcess").create_layer("Base")
 customer, shop = layer.create_subject("Customer"), layer.create_subject("Shop")
 customer.is_start_subject = True
 order = layer.create_message_specification("Order")
