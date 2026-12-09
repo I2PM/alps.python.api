@@ -5,10 +5,10 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, saving and validation
-> work, and give exactly the results of alps.java.api 1.1.0 on every test and real model, validation findings
-> included. Not there yet: typed creation methods (only process models and generic links), snapshots, SiSi. The API
-> may still change.
+> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, editing, saving and
+> validation work, and give exactly the results of alps.java.api 1.1.0: on every test and real model when reading
+> and validating, and statement for statement when editing. Not there yet: snapshots, SiSi. The API may still
+> change.
 
 ## Quick start
 
@@ -29,6 +29,19 @@ shop = doc.element_by_id("Shop")
 state.value("http://www.imi.kit.edu/abstract-pass-ont#hasSimpleSimDurationMeanValue")   # e.g. "PT5M"
 behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inverse is read automatically
 
+# editing: elements are created by what contains them
+from alps_api import StateKind
+doc = PassDocument.create("http://example.org/order")
+layer = doc.create_process_model("Order").create_layer("Base")
+customer, shop = layer.create_subject("Customer"), layer.create_subject("Shop")
+customer.is_start_subject = True
+order = layer.create_message_specification("Order")
+sbd = customer.create_base_behavior("SBD_Customer")
+send = sbd.create_state("SendOrder", StateKind.SEND)       # the first state becomes the initial state
+done = sbd.create_state("Done", StateKind.DO)
+done.is_end_state = True
+sbd.create_transition("Sent", send, done).set_message(shop, order)   # also finds or creates the message exchange
+
 report = doc.validate()                                 # modelling mistakes and incomplete parts
 print(report.conforms, report.count_by_rule())
 
@@ -44,6 +57,11 @@ and rules are those of the Java library: what one reads from a model, the other 
   that Protégé saved as JSON-LD loads too. Save in any of them.
 - Typed views for process models, layers, subjects, behaviors, states, transitions, conditions, message
   specifications and message exchanges, with kinds (enums) instead of a class per ontology class.
+- Editing that keeps the model consistent and writes what the PASS tools write: create layers, subjects,
+  behaviors, states, transitions, messages and message exchanges; settable properties (`state.is_end_state = True`,
+  `transition.source = s`, `subject.is_start_subject = True`); `transition.set_message(partner, message)` and
+  `set_timeout(timedelta)`. Moving the initial state, re-targeting a transition or deleting an element updates every
+  related statement; `element.delete()` takes along what only exists for the element.
 - Reading through inference over the bundled ontologies: class and property hierarchies, and every
   `owl:inverseOf` pair, so links read from both ends however the file states them.
 - Saving writes links in both directions by default, and is stable (saving a saved file changes nothing).
@@ -90,6 +108,10 @@ python tools/compare_with_java.py --jar alps-java-api-1.1.0-all.jar path/to/mode
 On 2026-12-09 all 36 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
 and the test models) read the same, including which files cannot be read, and gave the same validation findings
 (454 on the 26 readable real models, from 27 rules).
+
+For editing, `tools/JavaEditScenario.java` and `tests/test_editing.py` run the same script (building a model with
+every create and set operation, and deleting a subject of a loaded model); the saved statements must be identical,
+and are (`tests/expected/edit-*.nt`).
 
 ## Development
 

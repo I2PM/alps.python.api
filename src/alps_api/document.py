@@ -21,7 +21,7 @@ from ._literal_check import check as check_literals
 from .elements import VIEW_TYPES, PassElement, ProcessModel
 from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
-from .vocab import StandardPass
+from .vocab import Alps, StandardPass
 
 log = logging.getLogger("alps_api")
 
@@ -53,9 +53,16 @@ class PassDocument:
     @classmethod
     def create(cls, base_iri: str) -> PassDocument:
         """An empty document whose new elements get IRIs ``base_iri#id``."""
+        base = base_iri.rstrip("#")
         raw = Graph()
-        raw.add((URIRef(base_iri), RDF.type, OWL.Ontology))
-        return cls(raw, base_iri)
+        raw.bind("", base_iri if base_iri.endswith(("#", "/")) else base_iri + "#")
+        raw.bind("pass", StandardPass.NS)
+        raw.bind("alps", Alps.NS)
+        ontology = URIRef(base)
+        raw.add((ontology, RDF.type, OWL.Ontology))
+        for imported in _inference.ONTOLOGY_FILES.values():
+            raw.add((ontology, OWL.imports, URIRef(imported)))
+        return cls(raw, base)
 
     @classmethod
     def load(cls, path: str | Path, *, iri_handling: IriHandling = IriHandling.REPAIR,
@@ -190,14 +197,57 @@ class PassDocument:
     # ---------------------------------------------------------------- editing
 
     def create_process_model(self, element_id: str) -> ProcessModel:
-        """Creates a process model with the IRI ``base_iri#element_id``."""
-        node = URIRef(f"{self._base_iri.rstrip('#')}#{element_id}")
+        """Adds a new, empty process model. New elements get the IRI ``<base IRI>#<id>``."""
+        return self._create_element(element_id, URIRef(StandardPass.PASSProcessModel))  # type: ignore[return-value]
+
+    def _new_iri(self, element_id: str) -> URIRef:
+        local = "".join(c if c.isalnum() or c in "_-." else "_" for c in element_id)
+        base = self._base_iri if self._base_iri.endswith(("#", "/")) else self._base_iri + "#"
+        return URIRef(base + local)
+
+    def _fresh_id(self, base: str) -> str:
+        """``base`` itself if no element has its IRI yet, else ``base_2``, ``base_3`` and so on."""
+        element_id, n = base, 2
+        while self._mentions(self._new_iri(element_id)):
+            element_id, n = f"{base}_{n}", n + 1
+        return element_id
+
+    def _mentions(self, node: URIRef) -> bool:
+        return (node, None, None) in self._raw or (None, None, node) in self._raw or (None, node, None) in self._raw
+
+    def _create_element(self, element_id: str, type_node: URIRef) -> PassElement:
+        """A new element with the given type and hasModelComponentID."""
+        node = self._new_iri(element_id)
         if (node, None, None) in self._raw:
             raise ValueError(f"An element with IRI {node} already exists")
-        self._add((node, RDF.type, OWL.NamedIndividual))
-        self._add((node, RDF.type, URIRef(StandardPass.PASSProcessModel)))
-        self._add((node, _ID, Literal(element_id)))
-        return self._view(node)  # type: ignore[return-value]
+        self._raw.add((node, RDF.type, OWL.NamedIndividual))
+        self._raw.add((node, RDF.type, type_node))
+        self._raw.add((node, _ID, Literal(element_id)))
+        self._changed(True)
+        return self._view(node)
+
+    def _delete(self, element: PassElement) -> None:
+        """Removes an element, the parts only it contains and its dependents, and every statement about them."""
+        outside = set(element._ancestors())
+        doomed: dict[PassElement, None] = {element: None}
+        changed = True
+        while changed:
+            changed = False
+            for d in list(doomed):
+                for dependent in d._dependents():
+                    if dependent not in doomed:
+                        doomed[dependent] = None
+                        changed = True
+                for part in d._parts():
+                    if part in doomed or part in outside:
+                        continue
+                    if all(c in doomed or c in outside for c in part.containers):
+                        doomed[part] = None
+                        changed = True
+        for e in doomed:
+            self._raw.remove((e.node, None, None))
+            self._raw.remove((None, None, e.node))
+        self._changed(True)
 
     # ---------------------------------------------------------------- validation
 

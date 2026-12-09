@@ -11,10 +11,11 @@ layers. When an element has several of the classes, the first kind in the enum's
 
 from __future__ import annotations
 
+from datetime import timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, TypeVar
 
-from rdflib import RDF, RDFS, Literal, URIRef
+from rdflib import RDF, RDFS, XSD, Literal, URIRef
 
 from .vocab import Alps, StandardPass
 
@@ -244,6 +245,45 @@ class PassElement:
         """Removes a type the document states; inferred types cannot be removed."""
         self._doc._remove((self._node, RDF.type, URIRef(type_iri)))
 
+    def delete(self) -> None:
+        """Removes this element from the document, with the parts that only exist for it, and every statement that
+        refers to any of them.
+
+        What goes with an element: the elements it contains that no surviving element contains (a subject takes its
+        behaviors, a behavior its states, transitions and conditions), and dependents that make no sense without it:
+        the transitions of a state, the condition of a transition, the message exchanges of a subject or message, the
+        payload descriptions of a message. Views of deleted elements must not be used afterwards.
+        """
+        self._doc._delete(self)
+
+    # writing helpers for the views
+
+    def _link(self, prop: URIRef, target: PassElement) -> None:
+        self._doc._add((self._node, prop, self._own(target)._node))
+
+    def _set_link(self, prop: URIRef, target: PassElement | None) -> None:
+        """Replaces all links of prop with one to target; None only removes them."""
+        if target is not None:
+            self._own(target)
+        self._doc._remove_links(self._node, prop, None)
+        if target is not None:
+            self._link(prop, target)
+
+    def _remove_all(self, prop: URIRef) -> None:
+        self._doc._remove_links(self._node, prop, None)
+
+    def _remove_incoming(self, prop: URIRef) -> None:
+        self._doc._remove_links(None, prop, self._node)
+
+    def _set_integer(self, prop: URIRef, value: int | None, datatype: URIRef) -> None:
+        self._remove_all(prop)
+        if value is not None:
+            self._doc._add((self._node, prop, Literal(str(value), datatype=datatype)))
+
+    def _dependents(self) -> list[PassElement]:
+        """Elements that must be deleted together with this one, beyond the parts it contains."""
+        return []
+
     # helpers for the views
 
     def _graph(self):
@@ -333,6 +373,31 @@ class InteractionContainer(PassElement):
     def message_exchanges(self) -> list[MessageExchange]:
         return self._objects(_u(_SP.contains), MessageExchange)
 
+    def create_subject(self, element_id: str, kind: SubjectKind = SubjectKind.FULLY_SPECIFIED) -> Subject:
+        """Adds a new subject, by default a fully specified one."""
+        return self._create_part(element_id, kind.value)  # type: ignore[return-value]
+
+    def create_message_specification(self, element_id: str) -> MessageSpecification:
+        """Adds a new message specification (a message type)."""
+        return self._create_part(element_id, _SP.MessageSpecification)  # type: ignore[return-value]
+
+    def create_message_exchange(self, element_id: str, sender: Subject, receiver: Subject,
+                                message: MessageSpecification) -> MessageExchange:
+        """Adds a new message exchange: sender may send message to receiver."""
+        exchange: MessageExchange = self._create_part(element_id, _SP.MessageExchange)  # type: ignore[assignment]
+        exchange.sender = sender
+        exchange.receiver = receiver
+        exchange.message_type = message
+        return exchange
+
+    def _create_part(self, element_id: str, type_iri: str) -> PassElement:
+        part = self._doc._create_element(element_id, _u(type_iri))
+        self._link(_u(_SP.contains), part)
+        # PASS tools list an element created in a layer in its process model, too
+        for model in self._subjects_with(_u(_SP.contains), ProcessModel):
+            model._link(_u(_SP.contains), part)
+        return self._doc._view(part.node)
+
 
 class ProcessModel(InteractionContainer):
     """A PASS process model (PASSProcessModel)."""
@@ -374,6 +439,16 @@ class ProcessModel(InteractionContainer):
         return self._union(self._objects(_u(_SP.hasStartSubject), Subject),
                            [s for s in self.subjects if s.is_start_subject])
 
+    def create_layer(self, element_id: str, kind: LayerKind = LayerKind.STANDARD) -> ModelLayer:
+        """Adds a new layer to this model."""
+        layer = self._doc._create_element(element_id, _u(kind.value))
+        self._link(_u(_SP.contains), layer)
+        return self._doc._view(layer.node)  # type: ignore[return-value]
+
+    def _dependents(self) -> list[PassElement]:
+        # everything inside the model goes with it, even elements another container shares
+        return self.elements()
+
 
 class ModelLayer(InteractionContainer):
     """An ALPS model layer."""
@@ -391,6 +466,10 @@ class ModelLayer(InteractionContainer):
     @property
     def priority(self) -> int | None:
         return self._integer(_u(_SP.hasPriorityNumber))
+
+    @priority.setter
+    def priority(self, value: int | None) -> None:
+        self._set_integer(_u(_SP.hasPriorityNumber), value, XSD.positiveInteger)
 
     @property
     def extended_layers(self) -> list[ModelLayer]:
@@ -418,6 +497,17 @@ class Subject(PassElement):
     def is_start_subject(self) -> bool:
         return self._is(_SP.StartSubject) or bool(self._subjects_with(_u(_SP.hasStartSubject), ProcessModel))
 
+    @is_start_subject.setter
+    def is_start_subject(self, start: bool) -> None:
+        if start:
+            self.add_type(_SP.StartSubject)
+            model = self._enclosing(ProcessModel)
+            if model is not None:
+                model._link(_u(_SP.hasStartSubject), self)
+        else:
+            self.remove_type(_SP.StartSubject)
+            self._remove_incoming(_u(_SP.hasStartSubject))
+
     @property
     def is_multi_subject(self) -> bool:
         return self._is(_SP.MultiSubject)
@@ -434,6 +524,10 @@ class Subject(PassElement):
     def maximum_instances(self) -> int | None:
         return self._integer(_u(_SP.hasMaximumSubjectInstanceRestriction))
 
+    @maximum_instances.setter
+    def maximum_instances(self, value: int | None) -> None:
+        self._set_integer(_u(_SP.hasMaximumSubjectInstanceRestriction), value, XSD.nonNegativeInteger)
+
     @property
     def behaviors(self) -> list[SubjectBehavior]:
         return self._union(self._objects(_u(_SP.containsBaseBehavior), SubjectBehavior),
@@ -443,6 +537,24 @@ class Subject(PassElement):
     @property
     def base_behavior(self) -> SubjectBehavior | None:
         return self._object(_u(_SP.containsBaseBehavior), SubjectBehavior)
+
+    def create_base_behavior(self, element_id: str) -> SubjectBehavior:
+        """Adds the subject's base behavior. Raises ValueError if it already has one."""
+        return self.create_behavior(element_id, BehaviorKind.BASE)
+
+    def create_behavior(self, element_id: str, kind: BehaviorKind) -> SubjectBehavior:
+        """Adds a behavior of the given kind (BASE is the same as create_base_behavior)."""
+        if kind is BehaviorKind.BASE and self.base_behavior is not None:
+            raise ValueError(f"{self!r} already has a base behavior")
+        containers = [c for c in self.containers if isinstance(c, InteractionContainer)]
+        behavior = self._doc._create_element(element_id, _u(kind.value))
+        self._link(_u(_SP.containsBehavior), behavior)
+        if kind is BehaviorKind.BASE:
+            self._link(_u(_SP.containsBaseBehavior), behavior)
+        # PASS tools also list behaviors in the layers and models that hold the subject
+        for container in containers:
+            container._link(_u(_SP.contains), behavior)
+        return self._doc._view(behavior.node)  # type: ignore[return-value]
 
     @property
     def incoming_message_exchanges(self) -> list[MessageExchange]:
@@ -458,6 +570,10 @@ class Subject(PassElement):
     def extended_subject(self) -> Subject | None:
         return self._object(_u(Alps.extends), Subject)
 
+    @extended_subject.setter
+    def extended_subject(self, extended: Subject | None) -> None:
+        self._set_link(_u(Alps.extends), extended)
+
     @property
     def implemented_subjects(self) -> list[Subject]:
         return self._objects(_u(Alps.implements), Subject)
@@ -466,10 +582,17 @@ class Subject(PassElement):
     def referenced_subject(self) -> Subject | None:
         return self._object(_u(_SP.references), Subject)
 
+    @referenced_subject.setter
+    def referenced_subject(self, referenced: Subject | None) -> None:
+        self._set_link(_u(_SP.references), referenced)
+
     @property
     def members(self) -> list[Subject]:
         """The member subjects of a subject group."""
         return self._objects(_u(_SP.contains), Subject)
+
+    def _dependents(self) -> list[PassElement]:
+        return self._union(self.incoming_message_exchanges, self.outgoing_message_exchanges)
 
 
 class SubjectBehavior(PassElement):
@@ -521,6 +644,35 @@ class SubjectBehavior(PassElement):
     def guarded_behaviors(self) -> list[SubjectBehavior]:
         return self._objects(_u(_SP.guardsBehavior), SubjectBehavior)
 
+    def create_state(self, element_id: str, kind: StateKind) -> State:
+        """Adds a state. The first state of a behavior becomes its initial state."""
+        if kind is StateKind.OTHER:
+            raise ValueError("Choose a specific state kind; OTHER has no ontology class to create")
+        first = self.initial_state is None
+        state = self._doc._create_element(element_id, _u(kind.value))
+        self._link(_u(_SP.contains), state)
+        view: State = self._doc._view(state.node)  # type: ignore[assignment]
+        if first:
+            view.is_initial_state = True
+        return view
+
+    def create_transition(self, element_id: str, source: State, target: State,
+                          kind: TransitionKind | None = None) -> Transition:
+        """Adds a transition. Without a kind, it follows from the source state: send states get send transitions,
+        receive states receive transitions, all others do transitions. TIME creates a day-time timer transition."""
+        self._own(source)
+        self._own(target)
+        if kind is None:
+            kind = {StateKind.SEND: TransitionKind.SEND, StateKind.RECEIVE: TransitionKind.RECEIVE}.get(
+                source.kind, TransitionKind.DO)
+        type_iri = _SP.DayTimeTimerTransition if kind is TransitionKind.TIME else kind.value
+        transition = self._doc._create_element(element_id, _u(type_iri))
+        self._link(_u(_SP.contains), transition)
+        view: Transition = self._doc._view(transition.node)  # type: ignore[assignment]
+        view.source = source
+        view.target = target
+        return view
+
 
 # ---------------------------------------------------------------- states, transitions, conditions
 
@@ -540,9 +692,42 @@ class State(PassElement):
         return self._is(_SP.InitialStateOfBehavior) or bool(
             self._subjects_with(_u(_SP.hasInitialState), SubjectBehavior))
 
+    @is_initial_state.setter
+    def is_initial_state(self, initial: bool) -> None:
+        """Makes this state the initial state of its behavior (replacing the previous one), or removes that role."""
+        if initial:
+            behavior = self.behavior
+            if behavior is None:
+                raise ValueError(f"{self!r} belongs to no behavior")
+            for s in behavior.states:
+                if s != self and s.is_initial_state:
+                    s.is_initial_state = False
+            behavior._remove_all(_u(_SP.hasInitialState))
+            self.add_type(_SP.InitialStateOfBehavior)
+            behavior._link(_u(_SP.hasInitialState), self)
+            self._remove_all(_u(_SP.isInitialStateOf))
+            self._link(_u(_SP.isInitialStateOf), behavior)
+        else:
+            self.remove_type(_SP.InitialStateOfBehavior)
+            self._remove_incoming(_u(_SP.hasInitialState))
+            self._remove_all(_u(_SP.isInitialStateOf))
+
     @property
     def is_end_state(self) -> bool:
         return self._is(_SP.EndState) or bool(self._subjects_with(_u(_SP.hasEndState), SubjectBehavior))
+
+    @is_end_state.setter
+    def is_end_state(self, end: bool) -> None:
+        if end:
+            behavior = self.behavior
+            if behavior is None:
+                raise ValueError(f"{self!r} belongs to no behavior")
+            self.add_type(_SP.EndState)
+            behavior._link(_u(_SP.hasEndState), self)
+        else:
+            self.remove_type(_SP.EndState)
+            self._remove_incoming(_u(_SP.hasEndState))
+            self._remove_all(_u(_SP.isEndStateOf))
 
     @property
     def is_abstract(self) -> bool:
@@ -582,6 +767,12 @@ class State(PassElement):
     @property
     def initial_inner_state(self) -> State | None:
         return self._object(_u(_SP.hasInitialState), State)
+
+    def _dependents(self) -> list[PassElement]:
+        result: list[PassElement] = self._union(self.outgoing_transitions, self.incoming_transitions)
+        # an Action groups a state with its outgoing transitions; without the state it is meaningless
+        result += [c for c in self.containers if c._is(_SP.Action)]
+        return result
 
 
 class TransitionCondition(PassElement):
@@ -656,11 +847,30 @@ class Transition(PassElement):
                             self._subjects_with(_u(_SP.hasOutgoingTransition), State))
         return found[0] if found else None
 
+    @source.setter
+    def source(self, source: State | None) -> None:
+        # remove both directions of the old link, then write the direction PASS tools write
+        if source is not None:
+            self._own(source)
+        self._remove_all(_u(_SP.hasSourceState))
+        self._remove_incoming(_u(_SP.hasOutgoingTransition))
+        if source is not None:
+            self._link(_u(_SP.hasSourceState), source)
+
     @property
     def target(self) -> State | None:
         found = self._union(self._objects(_u(_SP.hasTargetState), State),
                             self._subjects_with(_u(_SP.hasIncomingTransition), State))
         return found[0] if found else None
+
+    @target.setter
+    def target(self, target: State | None) -> None:
+        if target is not None:
+            self._own(target)
+        self._remove_all(_u(_SP.hasTargetState))
+        self._remove_incoming(_u(_SP.hasIncomingTransition))
+        if target is not None:
+            self._link(_u(_SP.hasTargetState), target)
 
     @property
     def condition(self) -> TransitionCondition | None:
@@ -681,6 +891,73 @@ class Transition(PassElement):
         condition = self.condition
         return condition.timeout if condition else None
 
+    def set_message(self, partner: Subject | None, message: MessageSpecification | None) -> None:
+        """Sets what a send or receive transition sends or receives, and to or from whom.
+
+        Writes the transition condition the PASS tools write, and links it to the matching message exchange of the
+        process model (created if there is none). Raises ValueError for other kinds of transition.
+        """
+        kind = self.kind
+        if kind not in (TransitionKind.SEND, TransitionKind.RECEIVE):
+            raise ValueError(f"{self!r} is a {kind.name} transition; only send and receive transitions carry"
+                             " messages")
+        # check both before changing anything, so a rejected call leaves the model as it was
+        if partner is not None:
+            self._own(partner)
+        if message is not None:
+            self._own(message)
+        send = kind is TransitionKind.SEND
+        condition = self._condition_of_type(_SP.SendTransitionCondition if send else _SP.ReceiveTransitionCondition)
+        condition._set_link(_u(_SP.requiresSendingOfMessage if send else _SP.requiresReceptionOfMessage), message)
+        condition._set_link(_u(_SP.requiresMessageSentTo if send else _SP.requiresMessageSentFrom), partner)
+        behavior = self.behavior
+        own = behavior.subject if behavior else None
+        exchange = None
+        if own is not None and partner is not None and message is not None:
+            sender, receiver = (own, partner) if send else (partner, own)
+            exchange = self._find_or_create_exchange(sender, receiver, message)
+        condition._set_link(_u(_SP.requiresPerformedMessageExchange), exchange)
+
+    def set_timeout(self, timeout: timedelta) -> None:
+        """Sets the timeout of a time transition. Raises ValueError for other kinds of transition."""
+        if self.kind is not TransitionKind.TIME:
+            raise ValueError(f"{self!r} is a {self.kind.name} transition; only time transitions have timeouts")
+        condition = self._condition_of_type(_SP.DayTimeTimerTransitionCondition)
+        condition.set_value(_SP.hasDayTimeDurationTimeOutTime, iso_duration(timeout), str(XSD.dayTimeDuration))
+
+    def _condition_of_type(self, type_iri: str) -> PassElement:
+        existing = self.condition
+        if existing is not None:
+            return existing
+        base = (self.id or self.iri)
+        base = base[max(base.rfind("#"), base.rfind("/")) + 1:] + "_condition"
+        condition = self._doc._create_element(self._doc._fresh_id(base), _u(type_iri))
+        self._link(_u(_SP.hasTransitionCondition), condition)
+        behavior = self.behavior
+        if behavior is not None:
+            behavior._link(_u(_SP.contains), condition)
+        return self._doc._view(condition.node)
+
+    def _find_or_create_exchange(self, sender: Subject, receiver: Subject,
+                                 message: MessageSpecification) -> MessageExchange:
+        for e in sender.outgoing_message_exchanges:
+            if e.receiver == receiver and e.message_type == message:
+                return e
+        # create it where the sending subject lives, preferring its layer over the whole model
+        containers = sorted(sender.containers, key=lambda c: not isinstance(c, ModelLayer))
+        home = next((c for c in containers if isinstance(c, InteractionContainer)), None)
+        if home is None:
+            raise ValueError(f"{sender!r} is in no process model or layer")
+        element_id = self._doc._fresh_id(f"{_local_id(message)}_from_{_local_id(sender)}_to_{_local_id(receiver)}")
+        return home.create_message_exchange(element_id, sender, receiver, message)
+
+    def _dependents(self) -> list[PassElement]:
+        condition = self.condition
+        # only take the condition along if no other transition uses it
+        if condition is not None and len(condition._subjects_with(_u(_SP.hasTransitionCondition), Transition)) == 1:
+            return [condition]
+        return []
+
 
 # ---------------------------------------------------------------- messages
 
@@ -695,6 +972,9 @@ class MessageSpecification(PassElement):
     def exchanges(self) -> list[MessageExchange]:
         return self._subjects_with(_u(_SP.hasMessageType), MessageExchange)
 
+    def _dependents(self) -> list[PassElement]:
+        return self._union(self.exchanges, self.payloads)
+
 
 class MessageExchange(PassElement):
     __slots__ = ()
@@ -705,15 +985,62 @@ class MessageExchange(PassElement):
                             self._subjects_with(_u(_SP.hasOutgoingMessageExchange), Subject))
         return found[0] if found else None
 
+    @sender.setter
+    def sender(self, sender: Subject | None) -> None:
+        if sender is not None:
+            self._own(sender)
+        self._remove_all(_u(_SP.hasSender))
+        self._remove_incoming(_u(_SP.hasOutgoingMessageExchange))
+        if sender is not None:
+            self._link(_u(_SP.hasSender), sender)
+
     @property
     def receiver(self) -> Subject | None:
         found = self._union(self._objects(_u(_SP.hasReceiver), Subject),
                             self._subjects_with(_u(_SP.hasIncomingMessageExchange), Subject))
         return found[0] if found else None
 
+    @receiver.setter
+    def receiver(self, receiver: Subject | None) -> None:
+        if receiver is not None:
+            self._own(receiver)
+        self._remove_all(_u(_SP.hasReceiver))
+        self._remove_incoming(_u(_SP.hasIncomingMessageExchange))
+        if receiver is not None:
+            self._link(_u(_SP.hasReceiver), receiver)
+
     @property
     def message_type(self) -> MessageSpecification | None:
         return self._object(_u(_SP.hasMessageType), MessageSpecification)
+
+    @message_type.setter
+    def message_type(self, message: MessageSpecification | None) -> None:
+        self._set_link(_u(_SP.hasMessageType), message)
+
+
+def _local_id(e: PassElement) -> str:
+    text = e.id or e.iri
+    return text[max(text.rfind("#"), text.rfind("/")) + 1:]
+
+
+def iso_duration(d: timedelta) -> str:
+    """An ISO 8601 duration as Java's Duration.toString writes it (PT1H30M, PT0.5S, PT48H)."""
+    total = d.total_seconds()
+    sign = "-" if total < 0 else ""
+    micros = abs(d.days * 86_400_000_000 + d.seconds * 1_000_000 + d.microseconds)
+    hours, rest = divmod(micros, 3_600_000_000)
+    minutes, rest = divmod(rest, 60_000_000)
+    seconds, fraction = divmod(rest, 1_000_000)
+    if micros == 0:
+        return "PT0S"
+    text = "PT"
+    if hours:
+        text += f"{sign}{hours}H"
+    if minutes:
+        text += f"{sign}{minutes}M"
+    if seconds or fraction:
+        text += f"{sign}{seconds}" + (f".{fraction:06d}".rstrip("0") if fraction else "") + "S"
+    return text
 
 
 #: Which view class an element gets: the one registered for its most specific type.
