@@ -5,10 +5,20 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Status: in development (0.1.0.dev0), not released.** Everything alps.java.api 1.1.0 offers is there: loading,
-> inference, the typed views, editing, saving, validation, snapshots, and SiSi (the simulation, experimental like
-> its Java port). All give exactly the Java library's results: on every test and real model when reading,
-> validating, taking snapshots and simulating, and statement for statement when editing. The API may still change.
+> **Version 1.1.0**, the counterpart of alps.java.api 1.1.0 (named after Standard PASS 1.1.0, which it implements
+> together with ALPS 0.9.0). It offers everything the Java library does: loading, inference, typed views, editing,
+> saving, validation, snapshots, and SiSi. All give exactly the Java library's results, on every test and real model
+> and statement for statement when editing. Within version 1, everything except `alps_api.sisi` keeps its
+> compatibility: minor versions only add. SiSi is experimental, like its Java port, and may still change. See
+> [CHANGELOG.md](CHANGELOG.md).
+
+## Installing
+
+```sh
+pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.0/alps_python_api-1.1.0-py3-none-any.whl
+```
+
+or, from a clone, `pip install .`. Python 3.10 or later; the dependencies are rdflib and pySHACL.
 
 ## Quick start
 

@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.1.0 (2026-12-09)
+
+The first release: the Python counterpart of alps.java.api 1.1.0, built on rdflib. Its version follows Standard
+PASS 1.1.0 and the Java library.
+
+- Load and save RDF/XML, JSON-LD, Turtle and N-Triples; RDF/XML and JSON-LD are told apart by content.
+- Typed views of process models, layers, subjects, behaviors, states, transitions, conditions, message
+  specifications and message exchanges, with kinds (enums) for their variants.
+- Reading through inference over the bundled Standard PASS 1.1.0 and ALPS 0.9.0 ontologies (class and property
+  hierarchies, inverse properties), so links read from both ends.
+- Editing that keeps the model consistent, and cascading delete; generic values, links and types by IRI.
+- Saving writes links in both directions by default (`Links.AS_STATED` for exact output).
+- Tolerant loading: invalid IRIs are repaired and reported (or refused in strict mode); values that do not match
+  their datatype are kept and reported. rdflib's own normalization of values is switched off while loading.
+- Validation (`doc.validate()`): structure (SHACL, with pySHACL), contradictions, link types, behaviors and
+  interaction; switchable, and optionally run on load or save.
+- Snapshots (`model.snapshot()`): immutable plain-Python copies for fast runtime use.
+- `StandardPass` and `Alps`: the IRIs of all ontology terms.
+- SiSi (`alps_api.sisi`, experimental): the model check and simulation of the ALPS Visio add-in, ported from the
+  Java port alps-sisi 0.1.0, with CSV and HTML reports and the `alps-sisi` command.
+
+Reading, validation, snapshots and SiSi give the Java library's results on all test and real models, and editing
+writes the same statements (see "Same results as alps.java.api" in the README).
