@@ -171,6 +171,14 @@ Real models: set `ALPS_REAL_MODELS` to one or more folders (separated by `;` on 
 
 Requires Python 3.10 or later (developed with 3.14).
 
+## Related projects
+
+- [alps.java.api](https://github.com/I2PM/alps.java.api), the Java library this one follows (same features and
+  results, including SiSi)
+- [Standard PASS ontology](https://github.com/I2PM/Standard-PASS-Ontology)
+- [ALPS_ONT](https://github.com/MatthesElstermann/ALPS_ONT), the Abstract Layered PASS ontology
+- [alps.net.api](https://github.com/I2PM/alps.net.api), the .NET library
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
