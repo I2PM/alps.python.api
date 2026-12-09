@@ -1,0 +1,2 @@
+severity;subject;element;message
+WARNING;[Test]_Subject;http://example.org/models/SID%2018#%5BTest%5D_Subject;Warning! No SBD page found for subject: [Test]_Subject

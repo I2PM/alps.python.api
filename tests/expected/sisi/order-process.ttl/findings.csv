@@ -1,0 +1,4 @@
+severity;subject;element;message
+WARNING;Shop_Guard;http://example.org/alps-test/order-process#Shop_Guard;Warning! No SBD page found for subject: Shop_Guard
+NOTE;Shop_Guard;http://example.org/alps-test/order-process#Shop_Guard;Note: Shop_Guard is a guard behavior. Its runtime (once it is triggered) is listed separately, but it is not part of the runtime of the guarded subject.
+WARNING;;;Warning: the model contains guard behaviors (interrupts at an unknown point in time). SimpleSim does not consider them in the runtimes - with guards the calculated runtimes are debatable.

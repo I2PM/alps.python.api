@@ -5,10 +5,10 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, editing, saving,
-> validation and snapshots work, and give exactly the results of alps.java.api 1.1.0: on every test and real model
-> when reading, validating and taking snapshots, and statement for statement when editing. Not there yet: SiSi.
-> The API may still change.
+> **Status: in development (0.1.0.dev0), not released.** Everything alps.java.api 1.1.0 offers is there: loading,
+> inference, the typed views, editing, saving, validation, snapshots, and SiSi (the simulation, experimental like
+> its Java port). All give exactly the Java library's results: on every test and real model when reading,
+> validating, taking snapshots and simulating, and statement for statement when editing. The API may still change.
 
 ## Quick start
 
@@ -81,6 +81,34 @@ and rules are those of the Java library: what one reads from a model, the other 
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
 - Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
 
+## SiSi: model check and simulation
+
+`alps_api.sisi` is a port of the SiSi (SimpleSim) model check and time/chance simulation of the ALPS Visio add-in,
+following the Java port (alps-sisi 0.1.0) step by step. For each subject it computes the time of one run of its
+behavior including waiting for messages from others, waiting and billed times, costs, the chances to reach each end
+state, value stream (VSM) times and times per element category, and it reports the modelling problems it finds.
+
+```python
+from alps_api import sisi
+
+result = sisi.run(doc.process_models[0])          # or sisi.run(model, sisi.SiSiSettings(max_recursion_depth=6))
+print(result.report())
+shop = result.subject("Shop")
+print(shop.active_duration.mean, shop.active_duration.known, shop.end_state_chances)
+open("report.html", "w", encoding="utf-8").write(sisi.reports.html(result, "SiSi"))
+```
+
+On the command line: `alps-sisi model.owl [--depth N] [--weighted-min-max] [--validate] [--html file] [--csv
+folder]` (or `python -m alps_api.sisi ...`).
+
+The results are identical to the Java port's: `tools/compare_sisi_with_java.py --jar alps-sisi-0.1.0-cli.jar
+<folders>` runs both and compares all three tables (subjects, end states, findings). On 2026-12-09 all 32 real and
+test models and the 22 models the ported unit tests build (choice segments, extensions, guards, interface
+responses, timeouts, categories) gave the same tables. To get there, the port reproduces the Java operations whose
+results differ in Python: number formatting and rounding, `Double.parseDouble`, Java's whitespace rules, `Math.max`
+with NaN, and `DoubleStream.sum`'s compensated summation. On Example5 the results also match what Visio SiSi saved in
+the drawing.
+
 ## Design
 
 | Module | Purpose |
@@ -91,6 +119,7 @@ and rules are those of the Java library: what one reads from a model, the other 
 | `alps_api.issues` | Formats, options, load issues and errors |
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
+| `alps_api.sisi` | SiSi: `run`, `SiSiSettings`, the results and `reports` (experimental) |
 | `alps_api._inference`, `_validator`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,

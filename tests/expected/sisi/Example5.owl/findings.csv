@@ -1,0 +1,6 @@
+severity;subject;element;message
+WARNING;Subject 1;http://subjective-me.jimdo.com/s-bpm/processmodels/2026-12-03/Zeichenblatt-1#SBD_4_DoState_61;Do-State: state: SBD_4_DoState_61 - (Label: Do State) - multiple outgoing Do-Transitions with the same label found (Do Transition)
+WARNING;Subject 2;http://subjective-me.jimdo.com/s-bpm/processmodels/2026-12-03/Zeichenblatt-1#SID_1_FullySpecifiedSubject_52;The message > Answer B < is defined to be send in the SID but never send in SBD
+WARNING;Subject 2;http://subjective-me.jimdo.com/s-bpm/processmodels/2026-12-03/Zeichenblatt-1#SID_1_FullySpecifiedSubject_52;The message > Request B < is defined to be received in the SID but never received in SBD
+WARNING;Subject 1;http://subjective-me.jimdo.com/s-bpm/processmodels/2026-12-03/Zeichenblatt-1#SBD_4_ReceiveTransition_115;receive transition: SBD_4_ReceiveTransition_115 - could not get a response from: Subject 2 asking for message: Answer B - in response to message: Request B
+NOTE;Subject 1;http://subjective-me.jimdo.com/s-bpm/processmodels/2026-12-03/Zeichenblatt-1#SID_1_FullySpecifiedSubject_2;Note: Sum of chances to reach an end states in subject Subject 1 is: 0.875 . -> This could be an indicator for errors if the behavior is linear (should be close to 1,0) . However, if your behavior is cyclic, this is relatively normal.
