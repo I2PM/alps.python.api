@@ -1,0 +1,164 @@
+# Test fixture: order-process.ttl with mistakes, for the validation (written by alps.python.api; read-only).
+@prefix : <http://example.org/alps-test/order-process#> .
+@prefix alps: <http://www.imi.kit.edu/abstract-pass-ont#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix pass: <http://www.i2pm.net/standard-pass-ont#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<http://example.org/alps-test/order-process> a owl:Ontology ;
+    owl:imports <http://www.i2pm.net/standard-pass-ont>,
+        <http://www.imi.kit.edu/abstract-pass-ont> .
+
+:OrderProcess a pass:PASSProcessModel,
+        owl:NamedIndividual ;
+    pass:contains :BaseLayer,
+        :GuardLayer ;
+    pass:hasModelComponentID "OrderProcess" ;
+    pass:hasModelComponentLabel "Bestellprozess"@de,
+        "Order process"@en ;
+    pass:hasStartSubject :Customer .
+
+:GuardLayer a alps:ModelLayer,
+        owl:NamedIndividual ;
+    pass:contains :Shop_Audit,
+        :Shop_Guard ;
+    pass:hasModelComponentID "GuardLayer" ;
+    pass:hasModelComponentLabel "Guard layer"@en ;
+    pass:hasPriorityNumber "2"^^xsd:positiveInteger ;
+    alps:extends :BaseLayer .
+
+:OrderPayload a :OrderPayloadDefinition,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "OrderPayload" .
+
+:OrderPayloadDefinition a owl:Class ;
+    rdfs:subClassOf pass:PayloadDataObjectDefinition .
+
+:Shop_Audit a <http://example.org/other-tool#AuditNote>,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "Shop_Audit" ;
+    rdfs:comment "Produced by another tool; the library must keep it untouched." .
+
+:Shop_Guard a alps:GuardExtension,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "Shop_Guard" ;
+    alps:extends :Shop .
+
+:BaseLayer a alps:ModelLayer,
+        owl:NamedIndividual ;
+    pass:contains :Customer,
+        :OrderExchange,
+        :OrderMessage,
+        :SBD_Customer,
+        :SBD_Shop,
+        :Shop ;
+    pass:hasModelComponentID "BaseLayer" ;
+    pass:hasModelComponentLabel "Base layer"@en ;
+    pass:hasPriorityNumber "1"^^xsd:positiveInteger .
+
+:C_Done a pass:DoState,
+        pass:EndState,
+        pass:SendState,
+        owl:NamedIndividual ;
+    pass:hasIncomingTransition :C_T1 ;
+    pass:hasModelComponentID "C_Done" ;
+    pass:hasModelComponentLabel "Done"@en .
+
+:C_SendOrder a pass:InitialStateOfBehavior,
+        pass:SendState,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "C_SendOrder" ;
+    pass:hasModelComponentLabel "Send order"@en .
+
+:C_T1 a pass:SendTransition,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "C_T1" ;
+    pass:hasTargetState :C_Done ;
+    pass:hasTransitionCondition :C_T1_Condition .
+
+:C_T1_Condition a pass:SendTransitionCondition,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "C_T1_Condition" ;
+    pass:requiresMessageSentTo :Shop ;
+    pass:requiresSendingOfMessage :OrderMessage .
+
+:S_Handle a pass:DoState,
+        pass:EndState,
+        owl:NamedIndividual ;
+    pass:hasIncomingTransition :S_T1 ;
+    pass:hasModelComponentID "S_Handle" ;
+    pass:hasModelComponentLabel "Handle order"@en .
+
+:S_T1_Condition a pass:ReceiveTransitionCondition,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "S_T1_Condition" ;
+    pass:requiresMessageSentFrom :Customer ;
+    pass:requiresReceptionOfMessage :OrderMessage .
+
+:OrderExchange a pass:MessageExchange,
+        owl:NamedIndividual ;
+    pass:hasMessageType :OrderMessage ;
+    pass:hasModelComponentID "OrderExchange" ;
+    pass:hasReceiver :Shop ;
+    pass:hasSender :Customer .
+
+:SBD_Customer a pass:SubjectBehavior,
+        owl:NamedIndividual ;
+    pass:belongsTo :Customer ;
+    pass:contains :C_Done,
+        :C_SendOrder,
+        :C_T1,
+        :C_T1_Condition ;
+    pass:hasInitialState :C_SendOrder ;
+    pass:hasModelComponentID "SBD_Customer" ;
+    pass:hasPriorityNumber "1"^^xsd:positiveInteger .
+
+:SBD_Shop a pass:SubjectBehavior,
+        owl:NamedIndividual ;
+    pass:belongsTo :Shop ;
+    pass:contains :S_Handle,
+        :S_Receive,
+        :S_T1,
+        :S_T1_Condition ;
+    pass:hasInitialState :S_Receive ;
+    pass:hasModelComponentID "SBD_Shop" .
+
+:S_Receive a pass:DoState,
+        pass:InitialStateOfBehavior,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "S_Receive" ;
+    pass:hasModelComponentLabel "Receive order"@en ;
+    pass:hasOutgoingTransition :S_T1 .
+
+:S_T1 a pass:ReceiveTransition,
+        owl:NamedIndividual ;
+    pass:hasModelComponentID "S_T1" ;
+    pass:hasSourceState :S_Receive ;
+    pass:hasTargetState :S_Handle ;
+    pass:hasTransitionCondition :S_T1_Condition .
+
+:OrderMessage a pass:MessageSpecification,
+        owl:NamedIndividual ;
+    pass:containsPayloadDescription :OrderPayload ;
+    pass:hasModelComponentID "OrderMessage" ;
+    pass:hasModelComponentLabel "Order"@en .
+
+:Customer a pass:FullySpecifiedSubject,
+        pass:StartSubject,
+        owl:NamedIndividual ;
+    pass:containsBaseBehavior :SBD_Customer ;
+    pass:containsBehavior :SBD_Customer ;
+    pass:hasMaximumSubjectInstanceRestriction "1"^^xsd:nonNegativeInteger ;
+    pass:hasModelComponentID "Customer" ;
+    pass:hasModelComponentLabel "Customer"@en ;
+    pass:hasOutgoingMessageExchange :OrderExchange .
+
+:Shop a pass:FullySpecifiedSubject,
+        owl:NamedIndividual ;
+    pass:containsBaseBehavior :SBD_Shop ;
+    pass:containsBehavior :SBD_Shop ;
+    pass:hasIncomingMessageExchange :OrderExchange ;
+    pass:hasModelComponentID "Shop" ;
+    pass:hasModelComponentLabel "Shop"@en .
+

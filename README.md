@@ -5,9 +5,10 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Status: skeleton (0.1.0.dev0), not released.** Loading, inference, the typed views and saving work and read every
-> test and real model exactly as alps.java.api 1.1.0 does. Not there yet: typed creation methods (only process
-> models and generic links), validation, snapshots, SiSi. The API may still change.
+> **Status: in development (0.1.0.dev0), not released.** Loading, inference, the typed views, saving and validation
+> work, and give exactly the results of alps.java.api 1.1.0 on every test and real model, validation findings
+> included. Not there yet: typed creation methods (only process models and generic links), snapshots, SiSi. The API
+> may still change.
 
 ## Quick start
 
@@ -28,6 +29,9 @@ shop = doc.element_by_id("Shop")
 state.value("http://www.imi.kit.edu/abstract-pass-ont#hasSimpleSimDurationMeanValue")   # e.g. "PT5M"
 behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inverse is read automatically
 
+report = doc.validate()                                 # modelling mistakes and incomplete parts
+print(report.conforms, report.count_by_rule())
+
 doc.save("out.owl")                                     # links in both directions; Links.AS_STATED for exact output
 ```
 
@@ -47,8 +51,13 @@ and rules are those of the Java library: what one reads from a model, the other 
   way as in Java and reported, or refused with `IriHandling.STRICT`. Values that do not match their datatype (a
   duration `P1DT`) are kept unchanged and reported; rdflib's own normalization of values is switched off while
   loading, so nothing in the data changes.
+- Validation (`doc.validate()`) with the same checks, rules, severities and messages as the Java library: structure
+  (SHACL shapes, run with pySHACL), contradictions (disjoint types), link types, behaviors (reachability, dead ends,
+  transitions that do not fit their state) and interaction (sends without receives and the other way round). It
+  runs only when asked, or on load or save if switched on (`ValidationOptions`), and can refuse to save a model
+  with errors.
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
-- One dependency: rdflib. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
+- Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
 
 ## Design
 
@@ -58,7 +67,8 @@ and rules are those of the Java library: what one reads from a model, the other 
 | `alps_api.elements` | The typed views and the kinds |
 | `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
 | `alps_api.issues` | Formats, options, load issues and errors |
-| `alps_api._inference`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
+| `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
+| `alps_api._inference`, `_validator`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
 `doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule
@@ -70,15 +80,16 @@ they are.
 
 `tests/model_summary.py` and `tools/JavaSummary.java` write the same canonical summary of a model: every subject,
 behavior, state and transition with kinds, initial and end states, sources, targets, messages, partners and
-timeouts. `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
+timeouts, and every validation finding with its severity, rule and message. `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
 Python gives the same. To compare any folder of models:
 
 ```sh
 python tools/compare_with_java.py --jar alps-java-api-1.1.0-all.jar path/to/models
 ```
 
-On 2026-12-09 all 35 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
-and the test models) read the same, including which files cannot be read.
+On 2026-12-09 all 36 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
+and the test models) read the same, including which files cannot be read, and gave the same validation findings
+(454 on the 26 readable real models, from 27 rules).
 
 ## Development
 

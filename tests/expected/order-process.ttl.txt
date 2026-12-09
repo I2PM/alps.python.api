@@ -14,3 +14,7 @@ model http://example.org/alps-test/order-process#OrderProcess "Order process"
   subject http://example.org/alps-test/order-process#Shop_Guard kind=GUARD_EXTENSION start=false extends=http://example.org/alps-test/order-process#Shop max=-
   message http://example.org/alps-test/order-process#OrderMessage "Order"
   exchange http://example.org/alps-test/order-process#OrderExchange sender=http://example.org/alps-test/order-process#Customer receiver=http://example.org/alps-test/order-process#Shop message=http://example.org/alps-test/order-process#OrderMessage
+issue INFO behavior-priority http://example.org/alps-test/order-process#SBD_Shop | SubjectBehavior 'SBD_Shop': A behavior should have exactly one priority number
+issue INFO condition-message-exchange http://example.org/alps-test/order-process#C_T1_Condition | TransitionCondition 'C_T1_Condition': A send or receive condition should refer to exactly one message exchange
+issue INFO condition-message-exchange http://example.org/alps-test/order-process#S_T1_Condition | TransitionCondition 'S_T1_Condition': A send or receive condition should refer to exactly one message exchange
+issue INFO link-target-unknown-type http://example.org/alps-test/order-process#GuardLayer | ModelLayer 'GuardLayer': contains points to <http://example.org/alps-test/order-process#Shop_Audit>, which has no Standard PASS or ALPS type

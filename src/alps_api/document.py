@@ -19,6 +19,7 @@ from ._iri_repair import decode, scan_rdf_xml
 from ._jsonld_repair import scan_json_ld
 from ._literal_check import check as check_literals
 from .elements import VIEW_TYPES, PassElement, ProcessModel
+from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
 from .vocab import StandardPass
 
@@ -45,6 +46,7 @@ class PassDocument:
         self._inferred: Graph | None = None
         self._hierarchy: _inference.Hierarchy | None = None
         self._views: dict[URIRef, PassElement] = {}
+        self._validation_options = ValidationOptions()
 
     # ---------------------------------------------------------------- creating and loading
 
@@ -57,25 +59,29 @@ class PassDocument:
 
     @classmethod
     def load(cls, path: str | Path, *, iri_handling: IriHandling = IriHandling.REPAIR,
-             on_issue: Callable[[LoadIssue], None] | None = None) -> PassDocument:
+             on_issue: Callable[[LoadIssue], None] | None = None,
+             validation: ValidationOptions | None = None) -> PassDocument:
         """Loads a document from a file. The format is taken from the content and the file name.
 
         Invalid IRIs are repaired and reported (``load_issues``), or refused with ``IriHandling.STRICT``.
+        ``validation`` becomes the document's validation options; with ``validate_on_load`` the document is
+        validated right after loading and the report goes to ``on_report``.
         """
         path = Path(path)
         data = path.read_bytes()
         fmt = _detect_format(path, data)
         if fmt is None:
             raise UnreadableDocumentError(f"Unknown RDF format: {path}")
-        return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path))
+        return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path))._loaded(validation)
 
     @classmethod
     def loads(cls, data: str | bytes, fmt: RdfFormat, base_iri: str, *,
               iri_handling: IriHandling = IriHandling.REPAIR,
-              on_issue: Callable[[LoadIssue], None] | None = None) -> PassDocument:
+              on_issue: Callable[[LoadIssue], None] | None = None,
+              validation: ValidationOptions | None = None) -> PassDocument:
         """Loads a document from a string or bytes in the given format."""
         raw = data.encode("utf-8") if isinstance(data, str) else data
-        return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri)
+        return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri)._loaded(validation)
 
     @classmethod
     def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
@@ -114,6 +120,13 @@ class PassDocument:
             log.warning("Loaded %s with %d issue(s); first: %s", source, len(issues), issues[0].message)
         declared = sorted(str(s) for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef))
         return cls(graph, declared[0] if declared else base_iri, issues)
+
+    def _loaded(self, validation: ValidationOptions | None) -> PassDocument:
+        if validation is not None:
+            self._validation_options = validation
+            if validation.validate_on_load and validation.enabled:
+                validation.on_report(self.validate())
+        return self
 
     # ---------------------------------------------------------------- reading
 
@@ -186,6 +199,25 @@ class PassDocument:
         self._add((node, _ID, Literal(element_id)))
         return self._view(node)  # type: ignore[return-value]
 
+    # ---------------------------------------------------------------- validation
+
+    def validate(self, options: ValidationOptions | None = None) -> ValidationReport:
+        """Checks the document and returns what was found; never changes it. Without options, the document's
+        validation options (see ``validation_options``) decide which checks run."""
+        from ._validator import Validator
+
+        self.graph  # computes the hierarchy
+        return Validator.validate(self, options if options is not None else self._validation_options)
+
+    @property
+    def validation_options(self) -> ValidationOptions:
+        """Which checks ``validate()`` runs, and whether validation runs on save."""
+        return self._validation_options
+
+    @validation_options.setter
+    def validation_options(self, options: ValidationOptions) -> None:
+        self._validation_options = options
+
     # ---------------------------------------------------------------- saving
 
     def save(self, path: str | Path, fmt: RdfFormat | None = None, *, links: Links = Links.BOTH_DIRECTIONS) -> None:
@@ -198,6 +230,13 @@ class PassDocument:
         fmt = fmt or RdfFormat.from_file_name(path)
         if fmt is None:
             raise ValueError(f"Cannot tell the format from the file name: {path}")
+        options = self._validation_options
+        if options.validate_on_save and options.enabled:
+            report = self.validate()
+            options.on_report(report)
+            if options.reject_save_with_errors and not report.conforms:
+                raise ValueError(f"Not saved: validation found {len(report.errors)} error(s)\n{report}")
+        # serialize first, so a failure leaves an existing file intact
         path.write_bytes(self.serialize(fmt, links=links))
 
     def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:

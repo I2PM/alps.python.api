@@ -34,6 +34,7 @@ from .issues import (
     RdfFormat,
     UnreadableDocumentError,
 )
+from .validation import Check, Severity, ValidationIssue, ValidationOptions, ValidationReport
 from .vocab import Alps, StandardPass
 
 __version__ = "0.1.0.dev0"
@@ -43,4 +44,5 @@ __all__ = [
     "SubjectBehavior", "State", "Transition", "TransitionCondition", "MessageSpecification", "MessageExchange",
     "SubjectKind", "BehaviorKind", "StateKind", "TransitionKind", "AlpsTransitionType", "ConditionKind", "LayerKind",
     "RdfFormat", "IriHandling", "Links", "LoadIssue", "LoadIssueKind", "InvalidIriError", "UnreadableDocumentError", "StandardPass", "Alps",
+    "Check", "Severity", "ValidationIssue", "ValidationOptions", "ValidationReport",
 ]

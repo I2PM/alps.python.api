@@ -71,6 +71,10 @@ public class JavaSummary {
                         + " message=" + iri(x.messageType()));
             }
         }
+        for (ValidationIssue i : doc.validate().issues()) {
+            out.add("issue " + i.severity() + " " + i.rule() + " " + i.elementIri() + " | "
+                    + i.message().replace("\n", " "));
+        }
         return String.join("\n", out) + "\n";
     }
 

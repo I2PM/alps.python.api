@@ -11,11 +11,11 @@ requires-python = ">=3.10"
 license = "MIT"
 dependencies = [
     "rdflib>=7.1,<8",
+    "pyshacl>=0.30",
 ]
 
 [project.optional-dependencies]
-validation = ["pyshacl>=0.30"]
-dev = ["pytest>=8", "pyshacl>=0.30"]
+dev = ["pytest>=8"]
 
 [project.urls]
 Source = "https://github.com/I2PM/alps.python.api"

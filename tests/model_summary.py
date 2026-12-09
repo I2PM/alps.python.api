@@ -65,4 +65,7 @@ def summarize(doc: PassDocument) -> str:
         for x in _sorted(m.message_exchanges):
             out.append(f"  exchange {x.iri} sender={_iri(x.sender)} receiver={_iri(x.receiver)}"
                        f" message={_iri(x.message_type)}")
+    for i in doc.validate():
+        message = i.message.replace("\n", " ")
+        out.append(f"issue {i.severity.name} {i.rule} {i.element_iri} | {message}")
     return "\n".join(out) + "\n"
