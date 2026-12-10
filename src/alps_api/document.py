@@ -258,10 +258,13 @@ class PassDocument:
                     if all(c in doomed or c in outside for c in part.containers):
                         doomed[part] = None
                         changed = True
+        removed = []
         for e in doomed:
-            self._raw.remove((e.node, None, None))
-            self._raw.remove((None, None, e.node))
-        self._changed(True)
+            removed += list(self._raw.triples((e.node, None, None))) + list(self._raw.triples((None, None, e.node)))
+            self._views.pop(e.node, None)
+        for triple in removed:
+            self._raw.remove(triple)
+        self._withdrawn(removed)
 
     # ---------------------------------------------------------------- validation
 
@@ -393,22 +396,33 @@ class PassDocument:
         self._changed(hierarchy_changed, incremental)
 
     def _remove(self, triple: tuple[Node, Node, Node]) -> None:
-        """Removals recompute the inferences (when next read): what a removed statement entailed may still follow
-        from other statements."""
         if triple not in self._raw:
             return
         self._raw.remove(triple)
-        if triple[1] in _HIERARCHY_PROPERTIES:
+        self._withdrawn([triple])
+
+    def _withdrawn(self, removed: list) -> None:
+        """Every removal of raw statements through the views ends here: the inferences lose what only the removed
+        statements entailed (see _inference.withdraw); hierarchy statements change the hierarchy itself and
+        recompute everything."""
+        if not removed:
+            return
+        if any(t[1] in _HIERARCHY_PROPERTIES for t in removed):
             self._hierarchy = None
-        if triple[1] == RDF.type:
-            self._views.pop(triple[0], None)
-        self._changed(triple[1] in _HIERARCHY_PROPERTIES)
+            self._changed(True)
+            return
+        if self._inferred is not None:
+            _inference.withdraw(removed, self._raw, self._current_hierarchy(), self._inferred)
+        for s, p, _ in removed:
+            if p == RDF.type:
+                self._views.pop(s, None)
+        self._changed(False, self._inferred is not None)
 
     def _remove_links(self, subject: Node, prop: URIRef, obj: Node | None) -> None:
         """Removes ``subject prop obj`` (obj None: all values) in every form the document states it: directly, with
         a sub-property, or in the inverse direction. Otherwise the inference would bring it back."""
         hierarchy = self._current_hierarchy()
-        size = len(self._raw)
+        removed: list = []
         # only the properties the document states around the subject can state the link (through rdflib's index;
         # all predicates of the document would mean reading every statement)
         anchors = [n for n in (subject, obj) if n is not None and not isinstance(n, Literal)]
@@ -422,12 +436,13 @@ class PassDocument:
                 if entailed != prop:
                     continue
                 if not inverse:
-                    self._raw.remove((subject, stated, obj))
+                    removed += list(self._raw.triples((subject, stated, obj)))
                 elif not isinstance(obj, Literal):
-                    self._raw.remove((obj, stated, subject))
+                    removed += list(self._raw.triples((obj, stated, subject)))
+        for triple in removed:
+            self._raw.remove(triple)
         # nothing removed (such as clearing the source of a new transition): the inferences stay valid
-        if len(self._raw) != size:
-            self._changed(False)
+        self._withdrawn(removed)
 
 
 def _same_checks(a: ValidationOptions, b: ValidationOptions) -> bool:

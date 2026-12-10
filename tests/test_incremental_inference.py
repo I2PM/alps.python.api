@@ -24,8 +24,16 @@ def test_incremental_inferences_equal_a_full_recomputation_and_editing_stays_fas
         prev = s
         sbd.states  # read between edits, as building code does
     prev.is_end_state = True
-    sbd.states[1].delete()  # a removal: recomputed
+    # removals, each checked against a full recomputation below
+    states = sbd.states
+    for t in sbd.transitions[:50]:
+        t.target = states[0]  # re-linking: a removal and an addition
+    states[2].is_initial_state = True  # the old initial state loses its type, but stays a state
+    for i in range(3, 200, 3):
+        states[i].delete()  # cascading deletes
+    prev.is_end_state = False
     sbd.create_state("After", StateKind.DO)
+    assert states[0].has_type("http://www.i2pm.net/standard-pass-ont#State")
     assert time.time() - started < 20
     fresh = _inference.materialize(doc.raw_graph, doc._current_hierarchy())
     assert set(doc.graph) == set(fresh)

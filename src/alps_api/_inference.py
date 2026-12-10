@@ -106,18 +106,47 @@ def infer_from(triple, hierarchy: Hierarchy, inferred: Graph) -> None:
     what a statement entails does not depend on the other statements: materializing is this for every statement, and
     adding a statement to a document only needs this for it. Not for hierarchy statements (subClassOf,
     subPropertyOf, inverseOf), which change the hierarchy itself."""
-    s, p, o = triple
     add = inferred.add
-    add((s, p, o))
+    for c in conclusions(triple, hierarchy):
+        add(c)
+
+
+def conclusions(triple, hierarchy: Hierarchy) -> list:
+    """A statement and everything it entails by itself (the statement included)."""
+    s, p, o = triple
+    result = [(s, p, o)]
     if p == RDF.type:
-        for sup in hierarchy.super_classes.get(o, ()):
-            add((s, RDF.type, sup))
-        return
+        result += [(s, RDF.type, sup) for sup in hierarchy.super_classes.get(o, ())]
+        return result
     for q, inverse in hierarchy.entailed(p):
         if not inverse:
-            add((s, q, o))
+            result.append((s, q, o))
         elif not isinstance(o, Literal):
-            add((o, q, s))
+            result.append((o, q, s))
+    return result
+
+
+def withdraw(removed, raw: Graph, hierarchy: Hierarchy, inferred: Graph) -> None:
+    """Takes statements that were removed from the document out of an inferred graph, with what they entailed, but
+    keeps every conclusion that a remaining statement still entails (a receive state that stops being the initial
+    state is still a state). As each conclusion follows from a single statement, the statements that could still
+    support it are few and found by index: the other types of the same element, or the same link stated with another
+    property or in the other direction. ``raw`` is the document after the removal. Not for hierarchy statements."""
+    for triple in removed:
+        for c in conclusions(triple, hierarchy):
+            if not _supported(c, raw, hierarchy):
+                inferred.remove(c)
+
+
+def _supported(c, raw: Graph, hierarchy: Hierarchy) -> bool:
+    """Whether a statement of the document entails ``c``."""
+    s, p, o = c
+    if p == RDF.type:
+        return any(t == o or o in hierarchy.super_classes.get(t, ()) for t in raw.objects(s, RDF.type))
+    # the links the document states between the two elements (usually one or two), in either direction
+    if any((p, False) in hierarchy.entailed(q) for q in raw.predicates(s, o)):
+        return True
+    return not isinstance(o, Literal) and any((p, True) in hierarchy.entailed(q) for q in raw.predicates(o, s))
 
 
 def with_inverse_links(raw: Graph, hierarchy: Hierarchy) -> Graph:
