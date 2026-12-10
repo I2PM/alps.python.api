@@ -140,23 +140,21 @@ they are.
 
 ## Same results as alps.java.api
 
-`tests/model_summary.py` and `tools/JavaSummary.java` write the same canonical summary of a model: every subject,
-behavior, state and transition with kinds, initial and end states, sources, targets, messages, partners and
-timeouts, every validation finding with its severity, rule and message, and the model's snapshot (links,
-nesting, timeouts as durations, matching sends and receives). `tests/expected/` holds the Java library's summaries of the test models, and the test suite checks that
-Python gives the same. To compare any folder of models:
+The libraries share a conformance suite, [alps.conformance](https://github.com/I2PM/alps.conformance): test models,
+editing scenarios, and the results the reference (alps.java.api with alps-sisi) gives for them, namely how each
+model reads, its load issues, validation findings, snapshot and SiSi tables, and the statements each scenario
+saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the environment
+variable `ALPS_CONFORMANCE` or next to this project (`../alps.conformance`), and skips without it.
+
+To compare any folder of models with the reference, for example real models that are not part of the suite:
 
 ```sh
-python tools/compare_with_java.py --jar alps-java-api-1.1.0-all.jar path/to/models
+python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.1.1-all.jar \
+    --sisi alps-sisi-0.1.0.jar path/to/models
 ```
 
-On 2026-12-09 all 36 files compared (the Visio add-in's test models, the reference processes, Text-to-PASS output
-and the test models) read the same, including which files cannot be read, and gave the same validation findings
-(454 on the 26 readable real models, from 27 rules) and the same snapshots.
-
-For editing, `tools/JavaEditScenario.java` and `tests/test_editing.py` run the same script (building a model with
-every create and set operation, and deleting a subject of a loaded model); the saved statements must be identical,
-and are (`tests/expected/edit-*.nt`).
+On 2026-12-10 all 30 real models compared (the Visio add-in's test models, the reference processes, Text-to-PASS
+output) gave the same results in both libraries, including which files cannot be read.
 
 ## Development
 

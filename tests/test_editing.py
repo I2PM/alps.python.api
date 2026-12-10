@@ -1,9 +1,5 @@
-"""Typed editing: the same scenario as tools/JavaEditScenario.java must give exactly the same statements.
-
-tests/expected/edit-*.nt hold the Java library's results; regenerate them with
-
-    java -cp alps-java-api-1.1.0-all.jar tools/JavaEditScenario.java tests/expected tests/data/order-process.ttl
-"""
+"""Typed editing. That editing writes exactly the statements alps.java.api writes is checked by the conformance
+suite's scenarios (test_conformance.py); scenarios/build-order-process.json is the same script as created()."""
 
 from __future__ import annotations
 
@@ -11,14 +7,10 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from conftest import EXPECTED
-from rdflib import Graph
-from rdflib.compare import graph_diff, isomorphic, to_isomorphic
 
 from alps_api import (
     BehaviorKind,
     LayerKind,
-    Links,
     PassDocument,
     StateKind,
     SubjectKind,
@@ -73,28 +65,6 @@ def created() -> PassDocument:
     done.is_end_state = True
     t2.target = done
     return doc
-
-
-def assert_same_statements(doc: PassDocument, expected_file: Path) -> None:
-    expected = Graph().parse(expected_file, format="nt")
-    actual = Graph().parse(data=doc.serialize(__import__("alps_api").RdfFormat.N_TRIPLES, links=Links.AS_STATED),
-                           format="nt")
-    if not isomorphic(actual, expected):
-        _both, only_python, only_java = graph_diff(to_isomorphic(actual), to_isomorphic(expected))
-        lines = [f"python only: {t}" for t in sorted(only_python)] + [f"java only: {t}" for t in sorted(only_java)]
-        pytest.fail("differs from Java:\n" + "\n".join(lines[:40]))
-
-
-def test_creating_and_changing_writes_what_java_writes() -> None:
-    assert_same_statements(created(), EXPECTED / "edit-created.nt")
-
-
-def test_deleting_writes_what_java_writes(data: Path) -> None:
-    doc = PassDocument.load(data / "order-process.ttl")
-    shop = doc.element_by_id("Shop")
-    assert shop is not None
-    shop.delete()
-    assert_same_statements(doc, EXPECTED / "edit-deleted.nt")
 
 
 def test_the_created_model_reads_back() -> None:

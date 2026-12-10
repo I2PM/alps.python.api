@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "alps-python-api"
-version = "1.1.0"
+version = "1.1.1"
 description = "Load, inspect, edit and save subject-oriented process models (PASS) as defined by the Standard PASS and ALPS ontologies, built on rdflib."
 readme = "README.md"
 requires-python = ">=3.10"

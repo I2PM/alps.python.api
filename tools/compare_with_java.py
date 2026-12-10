@@ -1,88 +1,63 @@
-"""Compares how alps.python.api and alps.java.api read the same models.
+"""Compares alps.python.api with the reference, alps.java.api and alps-sisi, on any folder of models (for example
+real models that are not part of the conformance suite).
 
-    python tools/compare_with_java.py --jar path/to/alps-java-api-1.1.0-all.jar MODEL_OR_FOLDER [...]
-    python tools/compare_with_java.py --jar ... --write-expected tests/data/*.owl tests/data/*.ttl
+    python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.1.1-all.jar
+        --sisi alps-sisi-0.1.0.jar MODEL_FOLDER [...]
 
-Both libraries write a canonical summary of each model (tools/JavaSummary.java, tests/model_summary.py); the tool
-prints the differences. With --write-expected the Java summaries are stored in tests/expected/, where the test
-suite compares against them without needing Java.
+The suite's generator writes the reference's files for every model (FORMAT.md in alps.conformance): how it reads,
+its load issues, validation findings, snapshot and SiSi tables. This tool writes the same files with Python and
+prints the differences.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
-from model_summary import summarize  # noqa: E402
-
-from alps_api import PassDocument  # noqa: E402
-
-MODEL_SUFFIXES = {".owl", ".rdf", ".xml", ".ttl", ".nt", ".jsonld", ".json"}
-
-
-def model_files(paths: list[str]) -> list[Path]:
-    files: list[Path] = []
-    for p in map(Path, paths):
-        if p.is_dir():
-            files += sorted(f for f in p.rglob("*") if f.suffix.lower() in MODEL_SUFFIXES and f.is_file())
-        else:
-            files.append(p)
-    return files
-
-
-def java_summaries(jar: Path, files: list[Path], java: str) -> dict[Path, str]:
-    with tempfile.TemporaryDirectory() as out:
-        cmd = [java, "-cp", str(jar), str(ROOT / "tools" / "JavaSummary.java"), out, *map(str, files)]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        result = {f: (Path(out) / (f.name + ".txt")).read_text(encoding="utf-8") for f in files}
-        # only "it cannot be read" is compared, not the exception type
-        return {f: "ERROR\n" if text.startswith("ERROR") else text for f, text in result.items()}
-
-
-def python_summary(file: Path) -> str:
-    try:
-        return summarize(PassDocument.load(file))
-    except Exception:  # noqa: BLE001 - only "it cannot be read" is compared
-        return "ERROR\n"
+from conformance import model_files  # noqa: E402
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--jar", required=True, type=Path, help="alps-java-api-<version>-all.jar")
+    parser.add_argument("--suite", required=True, type=Path, help="the alps.conformance folder")
+    parser.add_argument("--java-api", required=True, type=Path, help="alps-java-api-<version>-all.jar")
+    parser.add_argument("--sisi", required=True, type=Path, help="alps-sisi-<version>.jar")
     parser.add_argument("--java", default=shutil.which("java") or "java", help="the java command (Java 21+)")
-    parser.add_argument("--write-expected", action="store_true", help="store the Java summaries in tests/expected")
-    parser.add_argument("paths", nargs="+")
+    parser.add_argument("folders", nargs="+", type=Path)
     args = parser.parse_args()
 
-    files = model_files(args.paths)
-    expected = java_summaries(args.jar, files, args.java)
-    if args.write_expected:
-        target = ROOT / "tests" / "expected"
-        target.mkdir(exist_ok=True)
-        for f, text in expected.items():
-            (target / (f.name + ".txt")).write_text(text, encoding="utf-8", newline="\n")
-        print(f"Wrote {len(expected)} expected summaries to {target}")
-
-    same = 0
-    for f in files:
-        actual = python_summary(f)
-        if actual == expected[f]:
-            same += 1
-            continue
-        print(f"=== {f}")
-        diff = difflib.unified_diff(expected[f].splitlines(), actual.splitlines(), "java", "python", lineterm="", n=0)
-        for line in list(diff)[:40]:
-            print(line)
-    print(f"{same} of {len(files)} models read the same in Java and Python")
-    return 0 if same == len(files) else 1
+    compared = same = 0
+    for folder in args.folders:
+        with tempfile.TemporaryDirectory() as tmp:
+            classpath = os.pathsep.join(str(p.resolve()) for p in (args.java_api, args.sisi))
+            subprocess.run([args.java, "-cp", classpath, str(args.suite / "generator" / "Generate.java"),
+                            "--models", str(folder), tmp], check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            for expected_dir in sorted({p.parent for p in Path(tmp).rglob("reading.txt")}):
+                relative = expected_dir.relative_to(tmp)
+                compared += 1
+                expected = {p.relative_to(expected_dir).as_posix(): p.read_text(encoding="utf-8")
+                            for p in expected_dir.rglob("*") if p.is_file()}
+                actual = model_files(folder / relative)
+                if actual == expected:
+                    same += 1
+                    continue
+                print(f"=== {folder / relative}")
+                for name in sorted(set(expected) | set(actual)):
+                    diff = difflib.unified_diff(expected.get(name, "").splitlines(), actual.get(name, "").splitlines(),
+                                                f"java/{name}", f"python/{name}", lineterm="", n=0)
+                    for line in list(diff)[:20]:
+                        print(line)
+    print(f"{same} of {compared} models give the same results in Java and Python")
+    return 0 if same == compared else 1
 
 
 if __name__ == "__main__":

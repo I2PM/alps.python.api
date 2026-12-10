@@ -1,7 +1,7 @@
 """Real models: every readable file in a folder loads, and all typed properties can be read.
 
 Enable with the environment variable ALPS_REAL_MODELS (folders separated by the OS path separator, ';' on
-Windows). To compare with the Java library on the same folders, use tools/compare_with_java.py.
+Windows). To compare with alps.java.api on the same folders, use tools/compare_with_java.py.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 import pytest
-from model_summary import summarize
+from conformance import model_files
 
 from alps_api import PassDocument, UnreadableDocumentError
 
@@ -26,6 +26,6 @@ def test_real_model(file: Path) -> None:
         doc = PassDocument.load(file)
     except UnreadableDocumentError:
         pytest.skip("not a readable RDF document")
-    summarize(doc)
+    model_files(file)  # reads, validates, takes snapshots and simulates everything
     for model in doc.process_models:
         assert model.elements(), f"{model.iri} contains nothing"

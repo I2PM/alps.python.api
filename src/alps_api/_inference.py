@@ -112,25 +112,30 @@ def materialize(raw: Graph, hierarchy: Hierarchy) -> Graph:
 
 
 def with_inverse_links(raw: Graph, hierarchy: Hierarchy) -> Graph:
-    """A copy of the statements with the reverse direction added for every link whose property has an inverse.
+    """A copy of the statements with the reverse direction of links added.
 
-    Iterated to a fixpoint, so saving is stable: a file saved this way, loaded and saved again, does not change.
-    Neither types nor super-properties are added.
+    For each link, every reverse form it entails is written whose property has an inverse of its own: for
+    ``s containsBehavior b`` that is ``b belongsTo s`` (containsBehavior is a kind of contains, whose inverse is
+    belongsTo). Iterated to a fixpoint, so saving is stable: a file saved this way, loaded and saved again, does not
+    change. Neither types nor generic super-properties are added. The same rule as alps.java.api.
     """
     result = Graph()
     for prefix, namespace in raw.namespaces():
         result.bind(prefix, namespace, override=False)
     for triple in raw:
         result.add(triple)
-    todo = [t for t in raw if t[1] in hierarchy.inverses and not isinstance(t[2], Literal)]
+    todo = list(raw)
     while todo:
         s, p, o = todo.pop()
-        for q in hierarchy.inverses[p]:
+        if isinstance(o, Literal):
+            continue
+        for q, inverse in hierarchy.entailed(p):
+            if not inverse or q not in hierarchy.inverses:
+                continue
             reverse = (o, q, s)
             if reverse not in result:
                 result.add(reverse)
-                if q in hierarchy.inverses:
-                    todo.append(reverse)
+                todo.append(reverse)
     return result
 
 

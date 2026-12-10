@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1 (unreleased)
+
+- Fix: saving with links in both directions (the default) now also writes the reverse of a link's super-property,
+  as alps.java.api does: `s containsBehavior b` also gives `b belongsTo s`, `x hasSender s` also gives
+  `s hasMessageExchange x`. Files saved by 1.1.0 lacked these statements (reading was not affected). Found by the
+  conformance suite.
+- The checks against alps.java.api now use the shared conformance suite
+  ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
+
 ## 1.1.0 (2026-12-09)
 
 The first release: the Python counterpart of alps.java.api 1.1.0, built on rdflib. Its version follows Standard

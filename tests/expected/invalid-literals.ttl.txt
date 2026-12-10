@@ -1,9 +1,0 @@
-model http://example.org/alps-test/literals#Model
-  subject http://example.org/alps-test/literals#S1 kind=FULLY_SPECIFIED start=false extends=- max=-
-  subject http://example.org/alps-test/literals#S2 kind=FULLY_SPECIFIED start=false extends=- max=3
-  snapshot size=2 start=[]
-    snap-subject http://example.org/alps-test/literals#S1 kind=FULLY_SPECIFIED base=- behaviors=[] in=[] out=[] refs=-
-    snap-subject http://example.org/alps-test/literals#S2 kind=FULLY_SPECIFIED base=- behaviors=[] in=[] out=[] refs=-
-issue WARNING subject-without-behavior http://example.org/alps-test/literals#S1 | Subject 'S1': is fully specified but has no behavior
-issue WARNING subject-without-behavior http://example.org/alps-test/literals#S2 | Subject 'S2': is fully specified but has no behavior
-issue INFO model-without-start-subject http://example.org/alps-test/literals#Model | ProcessModel 'Model': has no start subject

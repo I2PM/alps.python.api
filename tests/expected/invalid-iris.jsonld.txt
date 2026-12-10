@@ -1,6 +1,0 @@
-model http://example.org/models/SID%2018#%5BTest%5D_Model
-  subject http://example.org/models/SID%2018#%5BTest%5D_Subject "Subject [x]" kind=FULLY_SPECIFIED start=false extends=- max=-
-  snapshot size=1 start=[]
-    snap-subject http://example.org/models/SID%2018#%5BTest%5D_Subject kind=FULLY_SPECIFIED base=- behaviors=[] in=[] out=[] refs=-
-issue WARNING subject-without-behavior http://example.org/models/SID%2018#%5BTest%5D_Subject | Subject '[Test]_Subject': is fully specified but has no behavior
-issue INFO model-without-start-subject http://example.org/models/SID%2018#%5BTest%5D_Model | ProcessModel '[Test]_Model': has no start subject

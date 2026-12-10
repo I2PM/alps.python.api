@@ -47,7 +47,7 @@ from .snapshot import (
 from .validation import Check, Severity, ValidationIssue, ValidationOptions, ValidationReport
 from .vocab import Alps, StandardPass
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 __all__ = [
     "PassDocument", "PassElement", "InteractionContainer", "ProcessModel", "ModelLayer", "Subject",

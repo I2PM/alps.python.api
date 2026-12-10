@@ -9,7 +9,6 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 
 DATA = TESTS / "data"
-EXPECTED = TESTS / "expected"
 
 
 @pytest.fixture
