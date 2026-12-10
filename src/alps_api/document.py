@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import time
 import warnings
 import xml.parsers.expat
 from collections.abc import Callable
@@ -47,6 +48,13 @@ class PassDocument:
         self._hierarchy: _inference.Hierarchy | None = None
         self._views: dict[URIRef, PassElement] = {}
         self._validation_options = ValidationOptions()
+        # counts the changes of the raw statements; see revision
+        self._revision = 0
+        self._seen_size = len(raw)
+        # the last validation, the revision it was made at and its options, for current_validation
+        self._last_validation: ValidationReport | None = None
+        self._last_validation_revision = -1
+        self._last_validation_options: ValidationOptions | None = None
 
     # ---------------------------------------------------------------- creating and loading
 
@@ -253,11 +261,50 @@ class PassDocument:
 
     def validate(self, options: ValidationOptions | None = None) -> ValidationReport:
         """Checks the document and returns what was found; never changes it. Without options, the document's
-        validation options (see ``validation_options``) decide which checks run."""
+        validation options (see ``validation_options``) decide which checks run.
+
+        As long as the document does not change (see ``revision``), validating again with the same checks, disabled
+        rules and minimum severity returns the same report without checking again."""
         from ._validator import Validator
 
+        options = options if options is not None else self._validation_options
+        revision = self.revision
+        if (self._last_validation is not None and self._last_validation_revision == revision
+                and _same_checks(options, self._last_validation_options)):  # type: ignore[arg-type]
+            log.debug("Validation reused: the document has not changed since it was validated with these checks")
+            return self._last_validation
+        started = time.perf_counter_ns()
         self.graph  # computes the hierarchy
-        return Validator.validate(self, options if options is not None else self._validation_options)
+        report = Validator.validate(self, options)
+        self._last_validation = report
+        self._last_validation_revision = revision
+        self._last_validation_options = options
+        log.debug("Validated in %d ms: %d error(s), %d warning(s), %d finding(s) in all",
+                  (time.perf_counter_ns() - started) // 1_000_000, len(report.errors), len(report.warnings),
+                  len(report.issues))
+        return report
+
+    @property
+    def revision(self) -> int:
+        """A number that grows with every change of the document's statements; equal numbers mean an unchanged
+        document.
+
+        Every change made through the element views counts. rdflib graphs report no changes, so a change made
+        directly in ``raw_graph`` is noticed by the number of its statements only: adding or removing statements
+        directly counts, but replacing statements directly by as many others (a remove and an add between two reads
+        of ``revision``) goes unnoticed. The Java library notices every direct change (Jena reports them); here,
+        change the document through the views to be sure."""
+        size = len(self._raw)
+        if size != self._seen_size:
+            self._seen_size = size
+            self._revision += 1
+        return self._revision
+
+    @property
+    def current_validation(self) -> ValidationReport | None:
+        """The report of the last validation, if the document has not changed since (see ``revision``); None if it
+        was never validated or has changed. Lets a later step (such as SiSi's model check) skip validating again."""
+        return self._last_validation if self._last_validation_revision == self.revision else None
 
     @property
     def validation_options(self) -> ValidationOptions:
@@ -315,6 +362,8 @@ class PassDocument:
         return PassElement
 
     def _changed(self, type_changed: bool) -> None:
+        self._revision += 1
+        self._seen_size = len(self._raw)
         self._inferred = None
         if type_changed:
             self._views.clear()
@@ -342,6 +391,12 @@ class PassDocument:
                 elif not isinstance(obj, Literal):
                     self._raw.remove((obj, stated, subject))
         self._changed(False)
+
+
+def _same_checks(a: ValidationOptions, b: ValidationOptions) -> bool:
+    """Whether two options make validation report the same: the same checks, rules and minimum severity."""
+    return (a.checks == b.checks and a.disabled_rules == b.disabled_rules
+            and a.minimum_severity is b.minimum_severity)
 
 
 @contextlib.contextmanager

@@ -20,7 +20,7 @@ from alps_api import (
     UnreadableDocumentError,
 )
 from alps_api.elements import iso_duration
-from alps_api.sisi import reports
+from alps_api.sisi import ModelCheckOptions, model_check, reports
 from alps_api.sisi import run as sisi_run
 
 PREFIXES = {
@@ -54,6 +54,9 @@ def model_files(model: Path) -> dict[str, str]:
         files[f"{folder}/subjects.csv"] = reports.subjects_csv(result)
         files[f"{folder}/end-states.csv"] = reports.end_states_csv(result)
         files[f"{folder}/findings.csv"] = reports.findings_csv(result)
+        files[f"{folder}/model-check.json"] = model_check(m).to_json()
+        # validation.txt above validated the unchanged document already: the model check reuses that result
+        files[f"{folder}/model-check-validated.json"] = model_check(m, ModelCheckOptions().with_validation()).to_json()
     return files
 
 

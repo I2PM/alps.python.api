@@ -27,6 +27,12 @@ class SiSiSettings:
     def with_max_recursion_depth(self, depth: int) -> SiSiSettings:
         return replace(self, max_recursion_depth=depth)
 
+    @staticmethod
+    def model_check() -> SiSiSettings:
+        """The settings of the Visio add-in's Model Check button: depth 2, 1 sigma, absolute min/max, warning below
+        90%. Its times are not meant to be read, only its findings (see :func:`alps_api.sisi.model_check`)."""
+        return SiSiSettings(2, 1, True, 0.9)
+
     def with_absolute_min_max(self, absolute: bool) -> SiSiSettings:
         return replace(self, use_absolute_min_max=absolute)
 
@@ -124,10 +130,24 @@ class Severity(Enum):
     ERROR = 2
 
 
+class Section(Enum):
+    """The sections of the Visio add-in's model check report, in the order of a run. Construction problems come
+    first and should be fixed first: the findings of the later sections are often consequences of them."""
+
+    CONSTRUCTION = 0
+    """Found while setting up the subjects and building their paths: the structure of the model is broken."""
+    ADDITIONAL = 1
+    """Found while working out the communication between the subjects (responses, triggers, guards)."""
+    RUNTIME_CHANCE = 2
+    """Found while calculating each subject's runtime: chances of paths and end states."""
+
+
 @dataclass(frozen=True)
 class Finding:
     """One finding of SiSi's model check, as the Visio add-in reports it while building the paths."""
 
+    section: Section
+    """Where the Visio add-in lists it: the phase of the run in which SiSi found it."""
     severity: Severity
     subject: str
     """The subject whose behavior the finding is in (its name)."""
@@ -209,8 +229,12 @@ class SimulationResult:
         """The result for a subject, by label or ID."""
         return next((s for s in self.subjects if s.name == name), None)
 
-    def findings_of(self, severity: Severity) -> list[Finding]:
-        return [f for f in self.findings if f.severity is severity]
+    def findings_of(self, kind: Severity | Section) -> list[Finding]:
+        """The findings of one severity, or of one section of the model check (such as the construction
+        problems)."""
+        if isinstance(kind, Section):
+            return [f for f in self.findings if f.section is kind]
+        return [f for f in self.findings if f.severity is kind]
 
     def report(self) -> str:
         """A plain-text report like SiSi's: results per subject, then the model check."""

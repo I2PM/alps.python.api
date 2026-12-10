@@ -37,9 +37,9 @@ def end_states_csv(result: SimulationResult) -> str:
 
 def findings_csv(result: SimulationResult) -> str:
     """One row per finding of the model check."""
-    lines = ["severity;subject;element;message"]
+    lines = ["section;severity;subject;element;message"]
     for f in result.findings:
-        lines.append(f"{f.severity.name};{_csv(f.subject)};{_csv(f.element_iri)};{_csv(f.message)}")
+        lines.append(f"{f.section.name};{f.severity.name};{_csv(f.subject)};{_csv(f.element_iri)};{_csv(f.message)}")
     return "\n".join(lines) + "\n"
 
 

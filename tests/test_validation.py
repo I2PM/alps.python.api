@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from rdflib import Literal, URIRef
 
 from alps_api import Check, PassDocument, Severity, StandardPass, State, ValidationOptions
 
@@ -74,3 +75,25 @@ def test_rejected_save_leaves_the_file_intact(data: Path, tmp_path: Path) -> Non
     doc.validation_options = ValidationOptions()
     doc.save(out)
     assert out.read_text(encoding="utf-8") != "previous content"
+
+
+def test_an_unchanged_document_reuses_its_validation(data: Path) -> None:
+    doc = PassDocument.load(data / "order-process.ttl")
+    customer = doc.element(NS + "Customer")
+    assert customer is not None
+    assert doc.current_validation is None, "never validated"
+    first = doc.validate()
+    assert doc.current_validation is first
+    assert doc.validate() is first, "validating the unchanged document again gives the same report"
+    assert doc.validate(ValidationOptions().without(Check.INTERACTION)) is not first, "other checks: validated anew"
+
+    revision = doc.revision
+    customer.set_label("Kunde", "de")
+    assert doc.revision > revision, "a change through the API counts"
+    assert doc.current_validation is None, "after a change the validation is no longer current"
+    assert doc.validate() is not first
+
+    doc.validate()
+    raw = doc.raw_graph
+    raw.add((URIRef("http://example.org/x"), URIRef("http://example.org/p"), Literal("direct")))
+    assert doc.current_validation is None, "a change made directly in the raw graph counts too"

@@ -111,6 +111,35 @@ open("report.html", "w", encoding="utf-8").write(sisi.reports.html(result, "SiSi
 On the command line: `alps-sisi model.owl [--depth N] [--weighted-min-max] [--validate] [--html file] [--csv
 folder]` (or `python -m alps_api.sisi ...`).
 
+### The model check
+
+`sisi.model_check(model)` is SiSi with the settings of the add-in's Model Check button (depth 2, 1 sigma, absolute
+min/max, warning below 90%), reporting only its findings, sorted into the add-in's sections: *construction* (found
+while building the paths: the structure is broken; fix these first), *additional* (the communication between the
+subjects: responses, triggers, guards) and *runtime chance* (chances of paths and end states). Every finding has
+its `section`; `findings.csv` starts with it; a finding found again later keeps its first section and is listed
+once.
+
+```python
+check = sisi.model_check(model)                                  # depth 2, SiSi only
+check.construction_problems                                      # also additional_problems, runtime_chance_problems
+check.findings_of(sisi.Section.RUNTIME_CHANCE)
+check = sisi.model_check(model, sisi.ModelCheckOptions().with_depth(1).with_validation())
+print(check)                                                     # text with advice what to do next
+print(check.to_json())                                           # the same for programs and agents
+```
+
+With `with_validation()` the ontology validation runs first; with validation errors SiSi does not run
+(`simulating_despite_validation_errors()` runs it anyway). A validation of the unchanged document is reused:
+`doc.validate()` returns its last report while `doc.revision` is unchanged and the checks are the same, and
+`doc.current_validation` gives it. `revision` counts every change made through the element views; rdflib reports no
+changes, so a direct change of `doc.raw_graph` is noticed only if it changes the number of statements. The JSON is
+written, not serialized, and is the same text as the Java port's (FORMAT.md of alps.conformance). On the command
+line: `alps-sisi model.owl --check [--depth N] [--validate] [--json]`.
+
+SiSi logs to the logger `alps_api.sisi`: a summary of every run (and of the model check's validation) at INFO;
+subjects, findings and iterations at DEBUG. Validation and its reuse are logged at DEBUG to `alps_api`.
+
 The results are identical to the Java port's: `tools/compare_sisi_with_java.py --jar alps-sisi-0.1.0-cli.jar
 <folders>` runs both and compares all three tables (subjects, end states, findings). On 2026-12-09 all 32 real and
 test models and the 22 models the ported unit tests build (choice segments, extensions, guards, interface
@@ -129,7 +158,7 @@ the drawing.
 | `alps_api.issues` | Formats, options, load issues and errors |
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
-| `alps_api.sisi` | SiSi: `run`, `SiSiSettings`, the results and `reports` (experimental) |
+| `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
 | `alps_api._inference`, `_validator`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
@@ -142,9 +171,9 @@ they are.
 
 The libraries share a conformance suite, [alps.conformance](https://github.com/I2PM/alps.conformance): test models,
 editing scenarios, and the results the reference (alps.java.api with alps-sisi) gives for them, namely how each
-model reads, its load issues, validation findings, snapshot and SiSi tables, and the statements each scenario
-saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the environment
-variable `ALPS_CONFORMANCE` or next to this project (`../alps.conformance`), and skips without it.
+model reads, its load issues, validation findings, snapshot, SiSi tables and model check JSON, and the statements
+each scenario saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the
+environment variable `ALPS_CONFORMANCE` or next to this project (`../alps.conformance`), and skips without it.
 
 To compare any folder of models with the reference, for example real models that are not part of the suite:
 

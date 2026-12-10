@@ -6,6 +6,7 @@ The structure and the order of all calculations follow the Java port, so both gi
 
 from __future__ import annotations
 
+import logging
 import math
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -29,6 +30,7 @@ from .results import (
     CostStats,
     Finding,
     MessageCategoryTime,
+    Section,
     Severity,
     SimulationResult,
     SiSiSettings,
@@ -36,6 +38,9 @@ from .results import (
     TimeStats,
     ValueStreamSummary,
 )
+
+#: SiSi's log: a summary of every run at INFO; subjects, findings and iterations at DEBUG.
+log = logging.getLogger("alps_api.sisi")
 
 #: How many earlier messages to the same subject are tried when looking for the one a message answers.
 MAXIMUM_RESPONSE_CONTEXT_SKIPS = 5
@@ -299,7 +304,7 @@ class ResponseObject:
         else:
             message = (f"Warning: 0 Chance for path to first-send trigger subject: {p.triggered_subject}"
                        f"  - with message: {p.response_message}")
-        self.simulation.report(Finding(Severity.WARNING, "", "", message))
+        self.simulation.report(Severity.WARNING, "", "", message)
 
     def refresh_chance_from_paths(self) -> None:
         if not self.paths:
@@ -1917,7 +1922,7 @@ class SubjectRun:
         return True
 
     def finding(self, severity: Severity, element: ElementSnapshot | None, message: str) -> None:
-        self.simulation.report(Finding(severity, self.name, self.iri if element is None else element.iri, message))
+        self.simulation.report(severity, self.name, self.iri if element is None else element.iri, message)
 
     def macro(self, macro_behavior: SubjectBehaviorSnapshot, caller: StateSnapshot) -> SubjectRun | None:
         return self.simulation.macro(macro_behavior, self, caller)
@@ -2019,7 +2024,12 @@ class Simulation:
         self.model = model
         self.settings = settings
         self.error_report_run = False
-        self._findings: dict[Finding, None] = {}
+        # the findings, each once (the first time it is found decides its section)
+        self._findings: dict[tuple[Severity, str, str, str], Finding] = {}
+        # the section findings go to: the phase of the run
+        self._section = Section.CONSTRUCTION
+        # how often the subjects were worked through to determine the times (for the log)
+        self._iterations = 0
         self._internal_subjects: dict[str, SubjectRun] = {}
         self._interface_subjects: dict[str, SubjectRun] = {}
         self._macro_runs: list[SubjectRun] = []
@@ -2073,11 +2083,21 @@ class Simulation:
                 order.append(run)
                 if run.behavior is not None:
                     self._runs_by_behavior[run.behavior.iri] = run
+        self._section = Section.ADDITIONAL
         self._report_guard_behaviors(order)
         self._reiterate()
         results = [run.result() for run in order]
-        return SimulationResult(tuple(results), tuple(self._findings), self._value_stream_summary(results),
-                                self.settings)
+        result = SimulationResult(tuple(results), tuple(self._findings.values()),
+                                  self._value_stream_summary(results), self.settings)
+        if log.isEnabledFor(logging.DEBUG):
+            for r in results:
+                log.debug("SiSi subject %s: path tree of %s nodes, %s deep; active duration %s; end-state chances add"
+                          " up to %s", r.name, r.path_tree_size, r.path_tree_depth, r.active_duration,
+                          r.sum_of_end_state_chances)
+            for f in result.findings:
+                log.debug("SiSi finding %s %s", f.section.name, f)
+        log.debug("SiSi worked through the subjects %s time(s) to determine the times", self._iterations)
+        return result
 
     def _report_guard_behaviors(self, subjects: list[SubjectRun]) -> None:
         guard_found = False
@@ -2094,15 +2114,15 @@ class Simulation:
                           " entry points (state extensions with outgoing transitions), but its runtime is not"
                           " meaningful. For a simulation, change the base behavior instead.")
         if guard_found:
-            self.report(Finding(Severity.WARNING, "", "", "Warning: the model contains guard behaviors (interrupts"
-                                " at an unknown point in time). SimpleSim does not consider them in the runtimes -"
-                                " with guards the calculated runtimes are debatable."))
+            self.report(Severity.WARNING, "", "", "Warning: the model contains guard behaviors (interrupts"
+                        " at an unknown point in time). SimpleSim does not consider them in the runtimes -"
+                        " with guards the calculated runtimes are debatable.")
 
     def _register(self, into: dict[str, SubjectRun], run: SubjectRun) -> None:
         if run.name in into:
-            self.report(Finding(Severity.WARNING, run.name, run.iri, f'The subject name "{run.name}" seems to exist'
-                                " multiple times within your model.  This does cause problems for model check and"
-                                " simulation."))
+            self.report(Severity.WARNING, run.name, run.iri, f'The subject name "{run.name}" seems to exist'
+                        " multiple times within your model.  This does cause problems for model check and"
+                        " simulation.")
             return
         into[run.name] = run
 
@@ -2111,6 +2131,7 @@ class Simulation:
         number_of_subjects = len(self._internal_subjects) + len(self._interface_subjects)
         all_known = False
         for i in range(number_of_subjects + 4):
+            self._iterations = i + 1
             all_known = True
             for s in internal:
                 if not s.all_response_paths_known():
@@ -2149,6 +2170,7 @@ class Simulation:
                     s.try_to_calculate_all_paths()
                 if all_known:
                     break
+        self._section = Section.RUNTIME_CHANCE
         for s in internal:
             s.calculate_active_duration()
         self.error_report_run = False
@@ -2169,9 +2191,9 @@ class Simulation:
                 group[1] += 1
         elif (existing.mean != d.mean or existing.standard_deviation != d.standard_deviation
               or existing.min != d.min or existing.max != d.max):
-            self.report(Finding(Severity.WARNING, "", m.iri, f"Warning: the message label > {name} < exists several"
-                                " times with different transmission times. SimpleSim uses the time of the first one"
-                                " found for all of them. Rename the messages to distinguish them."))
+            self.report(Severity.WARNING, "", m.iri, f"Warning: the message label > {name} < exists several"
+                        " times with different transmission times. SimpleSim uses the time of the first one"
+                        " found for all of them. Rename the messages to distinguish them.")
 
     def _value_stream_summary(self, results: list[SubjectResult]) -> ValueStreamSummary:
         mean = min_ = max_ = conv_in = conv_ex = info_in = info_ex = 0.0
@@ -2222,8 +2244,11 @@ class Simulation:
         s = self._internal_subjects.get(name)
         return s if s is not None else self._interface_subjects.get(name)
 
-    def report(self, f: Finding) -> None:
-        self._findings.setdefault(f, None)
+    def report(self, severity: Severity, subject: str, element_iri: str, message: str) -> None:
+        """Records a finding in the current section, unless the same finding was recorded before."""
+        key = (severity, subject, element_iri, message)
+        if key not in self._findings:
+            self._findings[key] = Finding(self._section, severity, subject, element_iri, message)
 
     def macro(self, macro: SubjectBehaviorSnapshot, caller: SubjectRun, calling_state: StateSnapshot
               ) -> SubjectRun | None:

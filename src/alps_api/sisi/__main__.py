@@ -1,7 +1,10 @@
 """The pilot application: checks and simulates the process models of a file.
 
     python -m alps_api.sisi model.owl [--depth N] [--weighted-min-max] [--validate] [--html file] [--csv folder]
+    python -m alps_api.sisi model.owl --check [--depth N] [--validate] [--json]
 
+--check runs the model check instead of the simulation (depth 2 unless --depth says otherwise) and prints its
+findings by section with advice, or with --json as JSON for programs and agents.
 --validate also runs the library's validation (the ontology-based model check) before SiSi. --html writes an HTML
 report, --csv the tables subjects.csv, end-states.csv and findings.csv (with several process models, prefixed by
 the model's ID).
@@ -14,7 +17,7 @@ import sys
 from pathlib import Path
 
 from .. import PassDocument
-from . import reports, run
+from . import ModelCheckOptions, model_check, reports, run
 from .results import SiSiSettings
 
 
@@ -22,10 +25,14 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         print("usage: python -m alps_api.sisi <model file> [--depth N] [--weighted-min-max] [--validate]"
-              " [--html file] [--csv folder]", file=sys.stderr)
+              " [--html file] [--csv folder]\n       python -m alps_api.sisi <model file> --check [--depth N]"
+              " [--validate] [--json]", file=sys.stderr)
         return 2
     settings = SiSiSettings()
     validate = False
+    check = False
+    as_json = False
+    depth = None
     html_file = None
     csv_folder = None
     i = 1
@@ -33,7 +40,12 @@ def main(argv: list[str] | None = None) -> int:
         option = args[i]
         if option == "--depth":
             i += 1
-            settings = settings.with_max_recursion_depth(int(args[i]))
+            depth = int(args[i])
+            settings = settings.with_max_recursion_depth(depth)
+        elif option == "--check":
+            check = True
+        elif option == "--json":
+            as_json = True
         elif option == "--weighted-min-max":
             settings = settings.with_absolute_min_max(False)
         elif option == "--validate":
@@ -49,6 +61,22 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         i += 1
     doc = PassDocument.load(args[0])
+    if check:
+        options = ModelCheckOptions()
+        if depth is not None:
+            options = options.with_depth(depth)
+        if validate:
+            options = options.with_validation()
+        models = doc.process_models
+        out = sys.stdout
+        if as_json and len(models) != 1:
+            out.write("[\n")
+        for n, model in enumerate(models):
+            report = model_check(model, options)
+            out.write(report.to_json() + (",\n" if n < len(models) - 1 else "") if as_json else str(report))
+        if as_json and len(models) != 1:
+            out.write("]\n")
+        return 0
     for issue in doc.load_issues:
         print(f"load issue: {issue.message}")
     if validate:

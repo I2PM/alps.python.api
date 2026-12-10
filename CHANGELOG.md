@@ -6,6 +6,13 @@
   as alps.java.api does: `s containsBehavior b` also gives `b belongsTo s`, `x hasSender s` also gives
   `s hasMessageExchange x`. Files saved by 1.1.0 lacked these statements (reading was not affected). Found by the
   conformance suite.
+- SiSi model check, as in alps-sisi: `sisi.model_check(model, options)` with `ModelCheckOptions` (depth 1-5,
+  optionally the validation first) and `ModelCheckReport` (findings by section, advice, text and JSON); every
+  `Finding` has a `section` (`Section.CONSTRUCTION`, `ADDITIONAL`, `RUNTIME_CHANCE`), findings are listed once,
+  `findings.csv` starts with the section; `SiSiSettings.model_check()`; CLI `--check [--depth N] [--validate]
+  [--json]`. Logging to `alps_api.sisi`.
+- `PassDocument.revision` and `current_validation`; `validate()` reuses its last report while the document is
+  unchanged and the checks are the same.
 - The checks against alps.java.api now use the shared conformance suite
   ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
 
