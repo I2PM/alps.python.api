@@ -32,6 +32,8 @@ _ELEMENT = URIRef(StandardPass.PASSProcessModelElement)
 _ID = URIRef(StandardPass.hasModelComponentID)
 
 
+_HIERARCHY_PROPERTIES = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
+
 class PassDocument:
     """A PASS document: an RDF graph holding process models and their elements.
 
@@ -164,9 +166,14 @@ class PassDocument:
     def graph(self) -> Graph:
         """The document's statements plus inferences over the bundled ontologies (read only)."""
         if self._inferred is None:
-            self._hierarchy = _inference.hierarchy_for(self._raw)
-            self._inferred = _inference.materialize(self._raw, self._hierarchy)
+            self._inferred = _inference.materialize(self._raw, self._current_hierarchy())
         return self._inferred
+
+    def _current_hierarchy(self) -> _inference.Hierarchy:
+        """The class and property hierarchies: the ontologies' plus the document's own hierarchy statements."""
+        if self._hierarchy is None:
+            self._hierarchy = _inference.hierarchy_for(self._raw)
+        return self._hierarchy
 
     @property
     def process_models(self) -> list[ProcessModel]:
@@ -228,10 +235,9 @@ class PassDocument:
         node = self._new_iri(element_id)
         if (node, None, None) in self._raw:
             raise ValueError(f"An element with IRI {node} already exists")
-        self._raw.add((node, RDF.type, OWL.NamedIndividual))
-        self._raw.add((node, RDF.type, type_node))
-        self._raw.add((node, _ID, Literal(element_id)))
-        self._changed(True)
+        self._add((node, RDF.type, OWL.NamedIndividual))
+        self._add((node, RDF.type, type_node))
+        self._add((node, _ID, Literal(element_id)))
         return self._view(node)
 
     def _delete(self, element: PassElement) -> None:
@@ -339,8 +345,7 @@ class PassDocument:
     def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:
         graph = self._raw
         if links is Links.BOTH_DIRECTIONS:
-            self.graph  # computes the hierarchy
-            graph = _inference.with_inverse_links(self._raw, self._hierarchy)  # type: ignore[arg-type]
+            graph = _inference.with_inverse_links(self._raw, self._current_hierarchy())
         return graph.serialize(format=fmt.value, encoding="utf-8")
 
     # ---------------------------------------------------------------- internals for the views
@@ -353,36 +358,66 @@ class PassDocument:
 
     def _select_view(self, node: URIRef) -> type[PassElement]:
         graph = self.graph
-        hierarchy = self._hierarchy
-        assert hierarchy is not None
+        hierarchy = self._current_hierarchy()
         matching = [(URIRef(t), cls) for t, cls in VIEW_TYPES if (node, RDF.type, URIRef(t)) in graph]
         for type_node, cls in matching:
             if not any(other != type_node and hierarchy.is_subclass_of(other, type_node) for other, _ in matching):
                 return cls
         return PassElement
 
-    def _changed(self, type_changed: bool) -> None:
+    def _changed(self, type_changed: bool, keep_inferences: bool = False) -> None:
+        """Every change of the raw statements through the views ends here. ``keep_inferences``: the inferred graph
+        was brought up to date already (an added statement); otherwise it is recomputed when it is next read."""
         self._revision += 1
         self._seen_size = len(self._raw)
-        self._inferred = None
+        if not keep_inferences:
+            self._inferred = None
         if type_changed:
             self._views.clear()
 
     def _add(self, triple: tuple[Node, Node, Node]) -> None:
+        if triple in self._raw:
+            return
         self._raw.add(triple)
-        self._changed(triple[1] == RDF.type or triple[1] in (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf))
+        # An added statement only adds what it entails itself, so the inferences are extended instead of
+        # recomputed; hierarchy statements change the hierarchy itself and need the full recomputation.
+        hierarchy_changed = triple[1] in _HIERARCHY_PROPERTIES
+        if hierarchy_changed:
+            self._hierarchy = None
+        incremental = self._inferred is not None and not hierarchy_changed
+        if incremental:
+            _inference.infer_from(triple, self._current_hierarchy(), self._inferred)
+        # a new type changes the view of that element only; a hierarchy statement possibly every view
+        if triple[1] == RDF.type:
+            self._views.pop(triple[0], None)
+        self._changed(hierarchy_changed, incremental)
 
     def _remove(self, triple: tuple[Node, Node, Node]) -> None:
+        """Removals recompute the inferences (when next read): what a removed statement entailed may still follow
+        from other statements."""
+        if triple not in self._raw:
+            return
         self._raw.remove(triple)
-        self._changed(triple[1] == RDF.type)
+        if triple[1] in _HIERARCHY_PROPERTIES:
+            self._hierarchy = None
+        if triple[1] == RDF.type:
+            self._views.pop(triple[0], None)
+        self._changed(triple[1] in _HIERARCHY_PROPERTIES)
 
     def _remove_links(self, subject: Node, prop: URIRef, obj: Node | None) -> None:
         """Removes ``subject prop obj`` (obj None: all values) in every form the document states it: directly, with
         a sub-property, or in the inverse direction. Otherwise the inference would bring it back."""
-        self.graph  # computes the hierarchy
-        hierarchy = self._hierarchy
-        assert hierarchy is not None
-        for stated in set(self._raw.predicates()):
+        hierarchy = self._current_hierarchy()
+        size = len(self._raw)
+        # only the properties the document states around the subject can state the link (through rdflib's index;
+        # all predicates of the document would mean reading every statement)
+        anchors = [n for n in (subject, obj) if n is not None and not isinstance(n, Literal)]
+        stated_here: set[Node] = set()
+        for anchor in anchors[:1]:
+            stated_here |= set(self._raw.predicates(anchor, None)) | set(self._raw.predicates(None, anchor))
+        if not anchors:
+            stated_here = set(self._raw.predicates())
+        for stated in stated_here:
             for entailed, inverse in hierarchy.entailed(stated):
                 if entailed != prop:
                     continue
@@ -390,7 +425,9 @@ class PassDocument:
                     self._raw.remove((subject, stated, obj))
                 elif not isinstance(obj, Literal):
                     self._raw.remove((obj, stated, subject))
-        self._changed(False)
+        # nothing removed (such as clearing the source of a new transition): the inferences stay valid
+        if len(self._raw) != size:
+            self._changed(False)
 
 
 def _same_checks(a: ValidationOptions, b: ValidationOptions) -> bool:

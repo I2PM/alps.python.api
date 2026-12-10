@@ -111,7 +111,7 @@ class Validator:
         self.options = options
         self.graph = doc.graph
         self.raw = doc.raw_graph
-        self.hierarchy = doc._hierarchy
+        self.hierarchy = doc._current_hierarchy()
         self.issues: list[ValidationIssue] = []
 
     @staticmethod

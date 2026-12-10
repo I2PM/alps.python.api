@@ -96,19 +96,28 @@ def materialize(raw: Graph, hierarchy: Hierarchy) -> Graph:
     inferred = Graph()
     for prefix, namespace in raw.namespaces():
         inferred.bind(prefix, namespace, override=False)
-    add = inferred.add
-    for s, p, o in raw:
-        add((s, p, o))
-        if p == RDF.type:
-            for sup in hierarchy.super_classes.get(o, ()):
-                add((s, RDF.type, sup))
-            continue
-        for q, inverse in hierarchy.entailed(p):
-            if not inverse:
-                add((s, q, o))
-            elif not isinstance(o, Literal):
-                add((o, q, s))
+    for triple in raw:
+        infer_from(triple, hierarchy, inferred)
     return inferred
+
+
+def infer_from(triple, hierarchy: Hierarchy, inferred: Graph) -> None:
+    """Adds one statement and everything it entails to an inferred graph. As the hierarchies are closed in advance,
+    what a statement entails does not depend on the other statements: materializing is this for every statement, and
+    adding a statement to a document only needs this for it. Not for hierarchy statements (subClassOf,
+    subPropertyOf, inverseOf), which change the hierarchy itself."""
+    s, p, o = triple
+    add = inferred.add
+    add((s, p, o))
+    if p == RDF.type:
+        for sup in hierarchy.super_classes.get(o, ()):
+            add((s, RDF.type, sup))
+        return
+    for q, inverse in hierarchy.entailed(p):
+        if not inverse:
+            add((s, q, o))
+        elif not isinstance(o, Literal):
+            add((o, q, s))
 
 
 def with_inverse_links(raw: Graph, hierarchy: Hierarchy) -> Graph:
