@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (unreleased)
+## 1.1.1 (2026-12-16)
 
 - Fix: saving with links in both directions (the default) now also writes the reverse of a link's super-property,
   as alps.java.api does: `s containsBehavior b` also gives `b belongsTo s`, `x hasSender s` also gives
