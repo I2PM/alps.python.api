@@ -6,14 +6,14 @@ document.
 
 from __future__ import annotations
 
-import re
 from functools import lru_cache
 from importlib import resources
 from typing import TYPE_CHECKING, NamedTuple
 
 from rdflib import OWL, RDF, RDFS, Graph, Namespace, URIRef
 
-from . import _inference
+from . import _inference, _iri_split
+from ._iri_split import last_segment
 from .elements import (
     BehaviorKind,
     ConditionKind,
@@ -58,9 +58,12 @@ _SEND_STATE_TRANSITIONS = {TransitionKind.SEND, TransitionKind.SENDING_FAILED, T
 _RECEIVE_STATE_TRANSITIONS = {TransitionKind.RECEIVE, TransitionKind.TIME, TransitionKind.USER_CANCEL}
 
 
-def local_name(iri: str) -> str:
-    cut = max(iri.rfind("#"), iri.rfind("/"))
-    return iri[cut + 1:] if 0 <= cut < len(iri) - 1 else iri
+#: The last part of an IRI, for element names and SHACL rule names (GraphDocument.localName in Java)
+local_name = last_segment
+
+#: Namespace and local name of types and properties, as Jena splits them (Resource.getNameSpace/getLocalName)
+_jena_local_name = _iri_split.local_name
+_namespace = _iri_split.namespace
 
 
 @lru_cache(maxsize=1)
@@ -87,15 +90,12 @@ def _object_properties() -> frozenset[URIRef]:
 
 
 def _in_pass_namespace(node) -> bool:
-    if not isinstance(node, URIRef):
-        return False
-    iri = str(node)
-    return any(iri.startswith(ns) and re.fullmatch(r"[^#/]+", iri[len(ns):]) for ns in _PASS_NAMESPACES)
+    return isinstance(node, URIRef) and _namespace(str(node)) in _PASS_NAMESPACES
 
 
-def _namespace(iri: str) -> str:
-    cut = max(iri.rfind("#"), iri.rfind("/"))
-    return iri[:cut + 1]
+def _utf16(text: str) -> bytes:
+    """A sort key that orders strings by UTF-16 code units (Python compares code points, which differ above U+FFFF)."""
+    return text.encode("utf-16-be", "surrogatepass")
 
 
 class _Communication(NamedTuple):
@@ -130,7 +130,9 @@ class Validator:
             if Check.INTERACTION in options.checks:
                 v.interaction()
         unique = list(dict.fromkeys(v.issues))
-        unique.sort(key=lambda i: (-i.severity.value, i.rule, i.element_iri))
+        # ties (one element, several findings of a rule) by message; strings compare by UTF-16 code units, as Java's
+        # String.compareTo does (FORMAT.md in alps.conformance)
+        unique.sort(key=lambda i: (-i.severity.value, _utf16(i.rule), _utf16(i.element_iri), _utf16(i.message)))
         return ValidationReport(unique)
 
     # ---------------------------------------------------------------- reporting
@@ -167,8 +169,10 @@ class Validator:
             allow_warnings=True, meta_shacl=False, advanced=False, js=False, inplace=True)
         for result in results.subjects(RDF.type, SH.ValidationResult):
             focus = results.value(result, SH.focusNode)
-            # Only elements of this document, not individuals of the ontologies
-            if not isinstance(focus, URIRef) or not ((focus, None, None) in self.raw or (None, None, focus) in self.raw):
+            # Only elements of this document, not individuals of the ontologies: the node appears in any position
+            # of the document's own statements (raw.containsResource in Java; FORMAT.md in alps.conformance)
+            if not isinstance(focus, URIRef) or not ((focus, None, None) in self.raw or (None, focus, None) in self.raw
+                                                     or (None, None, focus) in self.raw):
                 continue
             source = results.value(result, SH.sourceShape)
             rule = local_name(str(source)) if isinstance(source, URIRef) else "shape"
@@ -187,7 +191,7 @@ class Validator:
             if not isinstance(s, URIRef) or not _in_pass_namespace(t) or t in _defined_classes():
                 continue
             self.report(Check.STRUCTURE, "unknown-class", Severity.WARNING, str(s),
-                        f"{self.describe_iri(str(s))}: is typed {local_name(str(t))}, which Standard PASS 1.1.0 and"
+                        f"{self.describe_iri(str(s))}: is typed {_jena_local_name(str(t))}, which Standard PASS 1.1.0 and"
                         f" ALPS 0.9.0 do not define (in the namespace <{_namespace(str(t))}>)")
 
     # ---------------------------------------------------------------- CONTRADICTIONS
@@ -197,7 +201,7 @@ class Validator:
             for a, b in _disjoint_pairs():
                 if self.has_type(e.node, a) and self.has_type(e.node, b):
                     self.report(Check.CONTRADICTIONS, "disjoint-types", Severity.ERROR, e,
-                                f"is both {local_name(str(a))} and {local_name(str(b))}, which the ontology"
+                                f"is both {_jena_local_name(str(a))} and {_jena_local_name(str(b))}, which the ontology"
                                 " declares disjoint")
 
     # ---------------------------------------------------------------- LINK_TYPES
@@ -221,7 +225,7 @@ class Validator:
                 # definitions, for example) it is usually a reference that was never filled in.
                 core = any(self.kind_of(r) in _CORE_KINDS for r in ranges)
                 self.report(Check.LINK_TYPES, "link-target-missing", Severity.WARNING if core else Severity.INFO,
-                            subject, f"{local_name(str(p))} points to <{target}>, which is not described in this"
+                            subject, f"{_jena_local_name(str(p))} points to <{target}>, which is not described in this"
                                      " document")
                 continue
             types = list(self.graph.objects(target, RDF.type))
@@ -230,13 +234,13 @@ class Validator:
                 continue  # reported by unknown-class
             if not has_pass_type:
                 self.report(Check.LINK_TYPES, "link-target-unknown-type", Severity.INFO, subject,
-                            f"{local_name(str(p))} points to <{target}>, which has no Standard PASS or ALPS type")
+                            f"{_jena_local_name(str(p))} points to <{target}>, which has no Standard PASS or ALPS type")
                 continue
             for r in ranges:
                 expected = self.kind_of(r)
                 if not self.has_type(target, expected):
                     self.report(Check.LINK_TYPES, "link-target-kind", Severity.WARNING, subject,
-                                f"{local_name(str(p))} should point to a {local_name(str(expected))}, but points to"
+                                f"{_jena_local_name(str(p))} should point to a {_jena_local_name(str(expected))}, but points to"
                                 f" {self.describe_iri(str(target))}")
 
     def kind_of(self, range_node: URIRef) -> URIRef:

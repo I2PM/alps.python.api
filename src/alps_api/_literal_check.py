@@ -11,6 +11,7 @@ import re
 
 from rdflib import RDF, XSD, Graph, Literal, URIRef
 
+from . import _iri_split
 from .issues import LoadIssue, LoadIssueKind
 
 # The XSD duration types: their XML Schema form, ASCII digits, and at most 2,147,483,647 years, months, days, hours
@@ -63,7 +64,7 @@ def _short(datatype: str) -> str:
 
 
 def _local_name(iri: str) -> str:
-    return re.split(r"[#/]", iri)[-1]
+    return _iri_split.local_name(iri)
 
 
 def _line_of(text: str | None, value: str) -> int:

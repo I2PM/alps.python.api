@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from rdflib import RDF, XSD, Literal, URIRef
 
+from ._iri_split import last_segment
 from .vocab import Alps, StandardPass
 
 if TYPE_CHECKING:
@@ -953,8 +954,7 @@ class Transition(PassElement):
         existing = self.condition
         if existing is not None:
             return existing
-        base = (self.id or self.iri)
-        base = base[max(base.rfind("#"), base.rfind("/")) + 1:] + "_condition"
+        base = last_segment(self.id or self.iri) + "_condition"
         condition = self._doc._create_element(self._doc._fresh_id(base), _u(type_iri))
         self._link(_u(_SP.hasTransitionCondition), condition)
         behavior = self.behavior
@@ -1043,8 +1043,7 @@ class MessageExchange(PassElement):
 
 
 def _local_id(e: PassElement) -> str:
-    text = e.id or e.iri
-    return text[max(text.rfind("#"), text.rfind("/")) + 1:]
+    return last_segment(e.id or e.iri)
 
 
 def iso_duration(d: timedelta) -> str:
