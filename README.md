@@ -225,7 +225,7 @@ Requires Python 3.10 or later (developed with 3.14).
 - [ALPS_ONT](https://github.com/MatthesElstermann/ALPS_ONT), the Abstract Layered PASS ontology
 - The other counterparts with the same features and results, all version 1.1.1:
   [alps.typescript.api](https://github.com/I2PM/alps.typescript.api) (TypeScript, Node.js and browsers),
-  [alps.net.api](https://github.com/I2PM/alps.net.api) (.NET; the new library on branch `v2`) and
+  [alps.net.api](https://github.com/I2PM/alps.net.api) (.NET) and
   [alps.rust.api](https://github.com/I2PM/alps.rust.api) (Rust)
 
 ## License
