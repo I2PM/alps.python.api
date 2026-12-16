@@ -158,23 +158,22 @@ class PassElement:
 
     @property
     def labels(self) -> dict[str, str]:
-        """All labels (hasModelComponentLabel) by language tag ('' for none)."""
+        """All labels (hasModelComponentLabel) by language tag ('' for none), sorted by tag; of several labels with
+        the same tag, the smallest text. Strings compare by UTF-16 code units, as in Java, so the result never
+        depends on statement order."""
         result: dict[str, str] = {}
-        for o in sorted(self._graph().objects(self._node, _u(_SP.hasModelComponentLabel)), key=str):
+        for o in self._graph().objects(self._node, _u(_SP.hasModelComponentLabel)):
             if isinstance(o, Literal):
-                result.setdefault(o.language or "", str(o))
-        return result
+                tag, text = o.language or "", str(o)
+                if tag not in result or utf16_key(text) < utf16_key(result[tag]):
+                    result[tag] = text
+        return {tag: result[tag] for tag in sorted(result, key=utf16_key)}
 
     @property
     def label(self) -> str | None:
-        """The label to show: English if present, else untagged, else any."""
-        labels = self.labels
-        for lang, text in sorted(labels.items()):
-            if lang == "en" or lang.startswith("en-"):
-                return text
-        if "" in labels:
-            return labels[""]
-        return next(iter(sorted(labels.items())), (None, None))[1]
+        """The label to show: the English one if present (of several, the one with the first tag: en before en-GB),
+        else the untagged one, else the one with the first language tag."""
+        return choose_label(self.labels)
 
     @property
     def comment(self) -> str | None:
@@ -1040,6 +1039,21 @@ class MessageExchange(PassElement):
     @message_type.setter
     def message_type(self, message: MessageSpecification | None) -> None:
         self._set_link(_u(_SP.hasMessageType), message)
+
+
+def utf16_key(text: str) -> bytes:
+    """A sort key that orders strings by UTF-16 code units, as Java's String.compareTo does."""
+    return text.encode("utf-16-be", "surrogatepass")
+
+
+def choose_label(labels_by_tag: dict[str, str]) -> str | None:
+    """From labels sorted by tag: the first English one (en or en-*), else the untagged one, else the first."""
+    for tag, text in labels_by_tag.items():
+        if tag == "en" or tag.startswith("en-"):
+            return text
+    if "" in labels_by_tag:
+        return labels_by_tag[""]
+    return next(iter(labels_by_tag.values()), None)
 
 
 def _local_id(e: PassElement) -> str:

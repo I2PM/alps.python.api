@@ -19,6 +19,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, TypeVar
 
 from .elements import (
+    choose_label,
     AlpsTransitionType,
     BehaviorKind,
     MessageExchange,
@@ -64,17 +65,12 @@ class ElementSnapshot:
 
     @property
     def label(self) -> str | None:
-        """The label to show: English if present, else untagged, else any (the same rule as PassElement.label)."""
-        for lang, text in sorted(self._labels.items()):
-            if lang == "en" or lang.startswith("en-"):
-                return text
-        if "" in self._labels:
-            return self._labels[""]
-        return next(iter(sorted(self._labels.items())), (None, None))[1]
+        """The label to show: the same rule as PassElement.label (English, else untagged, else the first tag)."""
+        return choose_label(self._labels)
 
     @property
     def labels(self) -> dict[str, str]:
-        """All labels by language tag ('' for none); a copy."""
+        """All labels by language tag ('' for none), sorted by tag; a copy."""
         return dict(self._labels)
 
     @property

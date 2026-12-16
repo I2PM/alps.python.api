@@ -88,3 +88,17 @@ def test_equal_by_kind_and_iri(data: Path) -> None:
     assert a.subject("Customer") == b.subject("Customer")
     assert len({a.subject("Customer"), b.subject("Customer")}) == 1
     assert repr(a.subject("Customer")) == "Subject Customer"
+
+
+def test_labels_sorted_by_tag_independent_of_order() -> None:
+    from alps_api import PassDocument, RdfFormat
+    for order in ((0, 1, 2, 3), (3, 2, 1, 0)):
+        labels = ['"b"@de', '"a"@de', '"z"@fr', '"y"@EN-gb']
+        ttl = ("@prefix pass: <http://www.i2pm.net/standard-pass-ont#> .\n"
+               "<http://e.org/x#S> a pass:FullySpecifiedSubject ; pass:hasModelComponentLabel "
+               + " , ".join(labels[i] for i in order) + " .")
+        doc = PassDocument.loads(ttl, RdfFormat.TURTLE, "http://e.org/x")
+        s = doc.element("http://e.org/x#S")
+        assert s.labels == {"de": "a", "en-GB": "y", "fr": "z"}
+        assert list(s.labels) == ["de", "en-GB", "fr"]
+        assert s.label == "y"
