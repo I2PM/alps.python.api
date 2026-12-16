@@ -107,10 +107,13 @@ class PassDocument:
         graph = Graph()
         repair = iri_handling is IriHandling.REPAIR
         text: str | None = None
+        original: str | None = None  # the text as written: line numbers of invalid literals are searched in it
         if fmt is RdfFormat.RDF_XML:
-            scan = scan_rdf_xml(decode(data), repair=repair)
+            original = decode(data)
+            scan = scan_rdf_xml(original, repair=repair)
         elif fmt is RdfFormat.JSON_LD:
-            scan = scan_json_ld(data.decode("utf-8-sig"), repair=repair)
+            original = data.decode("utf-8-sig")
+            scan = scan_json_ld(original, repair=repair)
         else:
             scan = None
         if scan is not None:
@@ -129,7 +132,7 @@ class PassDocument:
                     text = data.decode("utf-8", errors="replace")
             except Exception as e:  # rdflib raises many kinds (SAX, syntax, type errors)
                 raise UnreadableDocumentError(f"Not a readable {fmt.name} document: {source}: {e}") from e
-            issues += check_literals(graph, text)
+            issues += check_literals(graph, original if original is not None else text)
         for issue in issues:
             if on_issue:
                 on_issue(issue)

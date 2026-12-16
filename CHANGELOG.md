@@ -13,6 +13,8 @@
   [--json]`. Logging to `alps_api.sisi`.
 - `PassDocument.revision` and `current_validation`; `validate()` reuses its last report while the document is
   unchanged and the checks are the same.
+- Fix: the line of an invalid literal in JSON-LD whose IRIs were repaired is now its line in the file, as in
+  alps.java.api (it was line 1). Found by the conformance suite.
 - The checks against alps.java.api now use the shared conformance suite
   ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
 
