@@ -1,0 +1,44 @@
+# Test alps.python.api against the shared conformance suite (alps.conformance), on every supported Python version.
+# The suite is checked out next to this project, where the tests look for it (../alps.conformance); ALPS_CONFORMANCE
+# names it explicitly. The real models of tests/test_real_models.py are not available here, so that test is skipped.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        include:
+          - os: windows-latest
+            python-version: '3.14'
+    env:
+      ALPS_CONFORMANCE: ${{ github.workspace }}/alps.conformance
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: alps.python.api
+      - uses: actions/checkout@v4
+        with:
+          repository: I2PM/alps.conformance
+          path: alps.conformance
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: alps.python.api/pyproject.toml
+      - name: Install
+        working-directory: alps.python.api
+        run: python -m pip install ".[dev]"
+      - name: Conformance suite present
+        shell: bash
+        run: test -f "$ALPS_CONFORMANCE/FORMAT.md"
+      - name: Test
+        working-directory: alps.python.api
+        run: python -m pytest -q -rs
