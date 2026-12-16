@@ -23,8 +23,23 @@
   literal starts (a light token scan, escapes resolved), in RDF/XML where its element is closed (the XML parser's
   position); N-Triples and JSON-LD still search the text. The search found the value too early when it also stood
   in a comment, a longer string, an IRI or an attribute, and not at all when written with escapes or entities.
+- Editing is fast for large models, as in alps.java.api 1.1.1: an added statement adds only what it entails, a
+  removed one takes out only those of its conclusions that no remaining statement entails, instead of recomputing
+  all inferences at almost every step. Building a model of 200 states took 104 s and deleting 200 states 42 s;
+  1,000 states now take about 0.5 s to build and 0.7 s to delete. Results are unchanged.
+- Validation findings that tie in severity, rule and element are ordered by their message, so the order is the same
+  in all PASS libraries; strings compare by UTF-16 code units, as in Java.
+- Fix: validation splits the IRIs of types and properties into namespace and local name as Jena does (the local
+  name is the longest XML name at the end that starts with a letter or `_`). A type such as
+  `standard-pass-ont#1Subject` or `standard-pass-ont#Fully%20Specified` is not in the PASS namespace, as in Java;
+  1.1.0 reported it as an unknown class. Found by the conformance suite.
+- Fix: the structure check (SHACL) keeps findings for every node that appears in the document's own statements,
+  also as a predicate only, as in Java.
 - The checks against alps.java.api now use the shared conformance suite
-  ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
+  ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own; GitHub Actions run
+  the tests against it on Python 3.10 to 3.14. SiSi follows alps-sisi 1.1.1 (which is now versioned with
+  alps.java.api).
+- Package metadata: links to the issue tracker and the conformance suite.
 
 ## 1.1.0 (2026-12-09)
 

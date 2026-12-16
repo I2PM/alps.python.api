@@ -5,17 +5,18 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Version 1.1.0**, the counterpart of alps.java.api 1.1.0 (named after Standard PASS 1.1.0, which it implements
+> **Version 1.1.1**, the counterpart of alps.java.api 1.1.1 (named after Standard PASS 1.1.0, which it implements
 > together with ALPS 0.9.0). It offers everything the Java library does: loading, inference, typed views, editing,
-> saving, validation, snapshots, and SiSi. All give exactly the Java library's results, on every test and real model
-> and statement for statement when editing. Within version 1, everything except `alps_api.sisi` keeps its
+> saving, validation, snapshots, and SiSi with its model check. All give exactly the Java library's results, on every
+> model of the shared conformance suite and on 30 real models, and statement for statement when editing (see
+> [Same results as alps.java.api](#same-results-as-alpsjavaapi) for the few differences of the platform). Within version 1, everything except `alps_api.sisi` keeps its
 > compatibility: minor versions only add. SiSi is experimental, like its Java port, and may still change. See
 > [CHANGELOG.md](CHANGELOG.md).
 
 ## Installing
 
 ```sh
-pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.0/alps_python_api-1.1.0-py3-none-any.whl
+pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.1/alps_python_api-1.1.1-py3-none-any.whl
 ```
 
 or, from a clone, `pip install .`. Python 3.10 or later; the dependencies are rdflib and pySHACL.
@@ -94,7 +95,7 @@ and rules are those of the Java library: what one reads from a model, the other 
 ## SiSi: model check and simulation
 
 `alps_api.sisi` is a port of the SiSi (SimpleSim) model check and time/chance simulation of the ALPS Visio add-in,
-following the Java port (alps-sisi 0.1.0) step by step. For each subject it computes the time of one run of its
+following the Java port (alps-sisi 1.1.1) step by step. For each subject it computes the time of one run of its
 behavior including waiting for messages from others, waiting and billed times, costs, the chances to reach each end
 state, value stream (VSM) times and times per element category, and it reports the modelling problems it finds.
 
@@ -140,10 +141,10 @@ line: `alps-sisi model.owl --check [--depth N] [--validate] [--json]`.
 SiSi logs to the logger `alps_api.sisi`: a summary of every run (and of the model check's validation) at INFO;
 subjects, findings and iterations at DEBUG. Validation and its reuse are logged at DEBUG to `alps_api`.
 
-The results are identical to the Java port's: `tools/compare_sisi_with_java.py --jar alps-sisi-0.1.0-cli.jar
-<folders>` runs both and compares all three tables (subjects, end states, findings). On 2026-12-09 all 32 real and
-test models and the 22 models the ported unit tests build (choice segments, extensions, guards, interface
-responses, timeouts, categories) gave the same tables. To get there, the port reproduces the Java operations whose
+The results are identical to the Java port's: the conformance suite holds alps-sisi's tables (subjects, end
+states, findings) and model check JSON for every model, and `tools/compare_with_java.py` (below) compares them on
+any other folder of models. The 22 models the ported unit tests build (choice segments, extensions, guards,
+interface responses, timeouts, categories) gave the same tables too. To get there, the port reproduces the Java operations whose
 results differ in Python: number formatting and rounding, `Double.parseDouble`, Java's whitespace rules, `Math.max`
 with NaN, and `DoubleStream.sum`'s compensated summation. On Example5 the results also match what Visio SiSi saved in
 the drawing.
@@ -159,7 +160,7 @@ the drawing.
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
-| `alps_api._inference`, `_validator`, `_iri_repair`, `_jsonld_repair`, `_literal_check` | Internal |
+| `alps_api._inference`, `_validator`, `_iri_repair`, `_iri_split`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
 `doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule
@@ -179,11 +180,24 @@ To compare any folder of models with the reference, for example real models that
 
 ```sh
 python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.1.1-all.jar \
-    --sisi alps-sisi-0.1.0.jar path/to/models
+    --sisi alps-sisi-1.1.1.jar path/to/models
 ```
 
-On 2026-12-10 all 30 real models compared (the Visio add-in's test models, the reference processes, Text-to-PASS
+On 2026-12-16 all 30 real models compared (the Visio add-in's test models, the reference processes, Text-to-PASS
 output) gave the same results in both libraries, including which files cannot be read.
+
+The rules that are easy to get wrong on another platform are written down in the suite's FORMAT.md and followed
+here: the Java library's number formats, whitespace and duration limits, the order of findings (ties by message,
+strings compared by UTF-16 code units), IRIs split into namespace and local name as Jena does, and the character
+sets of RDF/XML files decoded as Java does.
+
+Known differences, where Python cannot do what Java does:
+
+- `TransitionSnapshot.timeout_duration` is a `timedelta`, which holds at most 999,999,999 days. For a longer timeout
+  (which Java's `Duration` still holds) it gives `None`, as it does where Java's `Duration.parse` fails as well; the
+  timeout itself stays readable as written (`timeout`).
+- `PassDocument.revision` counts the changes made through the element views. rdflib reports no changes, so a direct
+  change of `doc.raw_graph` is noticed only if it changes the number of statements; Java counts every change.
 
 ## Development
 
@@ -202,9 +216,14 @@ Requires Python 3.10 or later (developed with 3.14).
 
 - [alps.java.api](https://github.com/I2PM/alps.java.api), the Java library this one follows (same features and
   results, including SiSi)
+- [alps.conformance](https://github.com/I2PM/alps.conformance), the shared conformance suite: models, editing
+  scenarios and the reference's results for them, which every PASS library must reproduce exactly
 - [Standard PASS ontology](https://github.com/I2PM/Standard-PASS-Ontology)
 - [ALPS_ONT](https://github.com/MatthesElstermann/ALPS_ONT), the Abstract Layered PASS ontology
-- [alps.net.api](https://github.com/I2PM/alps.net.api), the .NET library
+- The other counterparts with the same features and results, all version 1.1.1:
+  [alps.typescript.api](https://github.com/I2PM/alps.typescript.api) (TypeScript, Node.js and browsers),
+  [alps.net.api](https://github.com/I2PM/alps.net.api) (.NET; the new library on branch `v2`) and
+  [alps.rust.api](https://github.com/I2PM/alps.rust.api) (Rust)
 
 ## License
 

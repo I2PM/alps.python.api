@@ -449,7 +449,8 @@ class TransitionSnapshot(ElementSnapshot):
     @property
     def timeout_duration(self) -> timedelta | None:
         """The timeout as a timedelta, if it is a day-time duration (PT5M, P1DT2H); None for year-month durations
-        (P1M) and values that are no duration."""
+        (P1M), values that are no duration, and durations a timedelta cannot hold (beyond 999,999,999 days; Java's
+        Duration still holds some of them)."""
         return parse_day_time_duration(self._timeout) if self._timeout is not None else None
 
 

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -19,6 +19,11 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Software Development :: Libraries",
 ]
@@ -34,8 +39,11 @@ alps-sisi = "alps_api.sisi.__main__:main"
 dev = ["pytest>=8"]
 
 [project.urls]
+Homepage = "https://github.com/I2PM/alps.python.api"
 Source = "https://github.com/I2PM/alps.python.api"
+Issues = "https://github.com/I2PM/alps.python.api/issues"
 Changelog = "https://github.com/I2PM/alps.python.api/blob/main/CHANGELOG.md"
+"Conformance suite" = "https://github.com/I2PM/alps.conformance"
 "Java counterpart" = "https://github.com/I2PM/alps.java.api"
 
 [tool.hatch.build.targets.wheel]
