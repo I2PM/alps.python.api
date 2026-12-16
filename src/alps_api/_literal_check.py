@@ -37,8 +37,9 @@ def is_valid(literal: Literal) -> bool:
     return not literal.ill_typed
 
 
-def check(raw: Graph, source_text: str | None) -> list[LoadIssue]:
-    """One issue per distinct (value, datatype), ordered by line."""
+def check(raw: Graph, source_text: str | None, literal_lines: dict[str, int] | None = None) -> list[LoadIssue]:
+    """One issue per distinct (value, datatype), ordered by line. The line of a value is the one the parser names
+    (``literal_lines``, see _literal_lines), else that of its first occurrence in the source text."""
     found: dict[tuple[str, str], list] = {}  # (value, datatype) -> [property, element, count]
     for s, p, o in raw:
         if isinstance(o, Literal) and not is_valid(o):
@@ -50,7 +51,8 @@ def check(raw: Graph, source_text: str | None) -> list[LoadIssue]:
     issues = []
     for (value, datatype), (prop, element, count) in found.items():
         detail = f"for {_short(datatype)} in {prop} of {element}"
-        issues.append(LoadIssue(LoadIssueKind.LITERAL_INVALID, _line_of(source_text, value), value, "", count,
+        line = (literal_lines or {}).get(value) or _line_of(source_text, value)
+        issues.append(LoadIssue(LoadIssueKind.LITERAL_INVALID, line, value, "", count,
                                 detail))
     issues.sort(key=lambda i: (i.line or 10**9, i.original))
     return issues

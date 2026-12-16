@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import TypeVar
 
 import rdflib
+import rdflib.parser
+import rdflib.plugin
 from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 from rdflib.term import Node
 
@@ -19,6 +21,8 @@ from . import _inference
 from ._iri_repair import decode, scan_rdf_xml
 from ._jsonld_repair import scan_json_ld
 from ._literal_check import check as check_literals
+from ._literal_check import is_valid as literal_is_valid
+from ._literal_lines import turtle_lines
 from .elements import VIEW_TYPES, PassElement, ProcessModel
 from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
@@ -33,6 +37,10 @@ _ID = URIRef(StandardPass.hasModelComponentID)
 
 
 _HIERARCHY_PROPERTIES = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
+
+# rdflib's RDF/XML parser, noting the lines of invalid literals (_literal_lines)
+_RDF_XML_LINES = "alps-rdfxml-lines"
+rdflib.plugin.register(_RDF_XML_LINES, rdflib.parser.Parser, "alps_api._literal_lines", "RdfXmlLineParser")
 
 class PassDocument:
     """A PASS document: an RDF graph holding process models and their elements.
@@ -125,14 +133,23 @@ class PassDocument:
             _require_qualified_root(text, source)
         with _quiet_rdflib():
             try:
-                if text is not None:
+                # the lines the reference names for invalid literals: RDF/XML where their element is closed,
+                # Turtle where they start; the other formats name none (the check searches the text)
+                literal_lines: dict[str, int] = {}
+                if fmt is RdfFormat.RDF_XML and text is not None:
+                    graph.parse(data=text, format=_RDF_XML_LINES, publicID=base_iri, literal_lines=literal_lines,
+                                is_invalid=lambda o: not literal_is_valid(o))
+                elif text is not None:
                     graph.parse(data=text, format=fmt.value, publicID=base_iri)
                 else:
                     graph.parse(data=data, format=fmt.value, publicID=base_iri)
                     text = data.decode("utf-8", errors="replace")
             except Exception as e:  # rdflib raises many kinds (SAX, syntax, type errors)
                 raise UnreadableDocumentError(f"Not a readable {fmt.name} document: {source}: {e}") from e
-            issues += check_literals(graph, original if original is not None else text)
+            if fmt is RdfFormat.TURTLE:
+                invalid = {str(o) for o in graph.objects() if isinstance(o, Literal) and not literal_is_valid(o)}
+                literal_lines = turtle_lines(text, invalid)
+            issues += check_literals(graph, original if original is not None else text, literal_lines)
         for issue in issues:
             if on_issue:
                 on_issue(issue)

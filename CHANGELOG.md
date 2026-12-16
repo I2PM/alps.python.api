@@ -19,6 +19,10 @@
   are reported as invalid (Jena's limit); white space around them means only spaces, tabs and line breaks. A timeout
   gives no `timeout_duration` where Java's `Duration.parse` leaves the range of a long of seconds, nor where a
   `timedelta` cannot hold it (beyond 999,999,999 days); such timeouts raised an `OverflowError` before.
+- Fix: the line of an invalid literal (`LITERAL_INVALID`) is now the one alps.java.api names: in Turtle where the
+  literal starts (a light token scan, escapes resolved), in RDF/XML where its element is closed (the XML parser's
+  position); N-Triples and JSON-LD still search the text. The search found the value too early when it also stood
+  in a comment, a longer string, an IRI or an attribute, and not at all when written with escapes or entities.
 - The checks against alps.java.api now use the shared conformance suite
   ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
 
