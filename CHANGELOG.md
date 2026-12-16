@@ -35,6 +35,26 @@
   1.1.0 reported it as an unknown class. Found by the conformance suite.
 - Fix: the structure check (SHACL) keeps findings for every node that appears in the document's own statements,
   also as a predicate only, as in Java.
+- Fix: RDF/XML is decoded exactly as Java decodes it, with tables generated from Java (`tools/JavaCharsets.java`)
+  for 48 single-byte charsets and all names and aliases Java accepts (`ibm-850`, `koi8`, `x-MacRoman`, `TIS-620`,
+  ...); bytes a charset does not assign become U+FFFD. A declared UTF-16 or UTF-32 without a byte order mark has
+  Java's byte order. Every format is decoded the same way (byte order mark, else the XML declaration, else UTF-8),
+  and malformed UTF-8 becomes U+FFFD instead of an error. RDF/XML with characters XML does not allow (such as the
+  NUL characters of UTF-16 without a byte order mark) is unreadable, as in Java; it was read before. Checked
+  against Java with one file per charset.
+- Fix: any language tag is readable, as in Java (rdflib refused tags such as `en_US` or `123`), and tags are kept
+  in Jena's case (`EN-us` becomes `en-US`, `zh-hant-tw` `zh-Hant-TW`, `DE-A-XYZ` `de-a-xyz`; a port of Jena's
+  formatting, checked against Jena on 27,000 tags). In JSON-LD, values whose tag is not well-formed are dropped,
+  as Jena's JSON-LD processor does. A base direction (`en--ltr`) is removed from the tag; another direction than
+  `ltr` or `rtl` makes the document unreadable.
+- Labels as in alps.java.api 1.1.1: `labels` is sorted by language tag; of several labels with the same tag, the
+  smallest text; `label` is the first English one (`en` or `en-*`), else the untagged one, else the one with the
+  first tag. Strings compare by UTF-16 code units. The same in snapshots.
+- Fix: saving as RDF/XML refuses a document with a property that RDF/XML cannot hold, as Java does: one that does
+  not end in an XML name as Jena splits it (`http://example.org/props/9`), or whose namespace Jena's writer
+  refuses (a URN such as `urn:x-props:`). Element names are written with Jena's split; rdflib wrote
+  `<ns1:max%20count>`, which no XML parser reads. Serialization errors are `ValueError`s starting with "Could not
+  write the document as ...".
 - The checks against alps.java.api now use the shared conformance suite
   ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own; GitHub Actions run
   the tests against it on Python 3.10 to 3.14. SiSi follows alps-sisi 1.1.1 (which is now versioned with

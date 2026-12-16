@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import re
 from pathlib import Path
+
+import pytest
 
 from rdflib import Graph, URIRef
 from rdflib.compare import isomorphic
@@ -98,3 +102,38 @@ def test_created_documents(tmp_path: Path) -> None:
     assert model.label == "A model"
     doc.save(tmp_path / "new.ttl")
     assert PassDocument.load(tmp_path / "new.ttl").process_models[0].label == "A model"
+
+
+@pytest.mark.parametrize(("prop", "message"), [
+    ("http://example.org/props/9", "http://example.org/props/9"),
+    ("urn:x-props:limit-5", "Not an RDF IRI: <urn:x-props:>"),
+    ("urn:a:b", "Not an RDF IRI: <urn:a:>"),
+    ("HTTP://e.org/a#b", "Not an RDF IRI: <HTTP://e.org/a#>"),
+])
+def test_rdf_xml_refuses_properties_it_cannot_hold(prop: str, message: str) -> None:
+    # as Java: RDF/XML needs a property that ends in an XML name (split as Jena does) in a namespace Jena accepts
+    doc = PassDocument.loads(f'<http://e.org/x#S> <{prop}> "v" .', RdfFormat.TURTLE, "http://e.org/x")
+    with pytest.raises(ValueError, match="Could not write the document as RDF_XML: " + re.escape(message)):
+        doc.serialize(RdfFormat.RDF_XML)
+    for fmt in (RdfFormat.TURTLE, RdfFormat.N_TRIPLES, RdfFormat.JSON_LD):
+        assert doc.serialize(fmt)
+
+
+def test_rdf_xml_writes_properties_jena_can_split() -> None:
+    props = ["http://example.org/props#1value", "http://example.org/props#max%20count",
+             "http://example.org/props/weight.v2", "urn:example:a:b", "http://example.org/x#_9"]
+    ttl = "<http://e.org/x#S> " + " ; ".join(f'<{p}> "v"' for p in props) + " ."
+    doc = PassDocument.loads(ttl, RdfFormat.TURTLE, "http://e.org/x")
+    again = PassDocument.loads(doc.serialize(RdfFormat.RDF_XML), RdfFormat.RDF_XML, "http://e.org/x")
+    assert {str(p) for p in again.raw_graph.predicates()} == set(props)
+
+
+def test_literal_property_names_model_is_refused_as_rdf_xml() -> None:
+    suite = Path(__file__).resolve().parents[2] / "alps.conformance" / "models" / "basic"
+    model = Path(os.environ.get("ALPS_CONFORMANCE", "")) / "models" / "basic"
+    model = model if (model / "literal-property-names.ttl").is_file() else suite
+    if not (model / "literal-property-names.ttl").is_file():
+        pytest.skip("conformance suite not found")
+    doc = PassDocument.load(model / "literal-property-names.ttl")
+    with pytest.raises(ValueError, match="Could not write the document as RDF_XML"):
+        doc.serialize(RdfFormat.RDF_XML)

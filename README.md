@@ -160,7 +160,7 @@ the drawing.
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
-| `alps_api._inference`, `_validator`, `_iri_repair`, `_iri_split`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
+| `alps_api._inference`, `_validator`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
 `doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule
@@ -188,14 +188,17 @@ output) gave the same results in both libraries, including which files cannot be
 
 The rules that are easy to get wrong on another platform are written down in the suite's FORMAT.md and followed
 here: the Java library's number formats, whitespace and duration limits, the order of findings (ties by message,
-strings compared by UTF-16 code units), IRIs split into namespace and local name as Jena does, and the character
-sets of RDF/XML files decoded as Java does.
+strings compared by UTF-16 code units), IRIs split into namespace and local name as Jena does, the character
+sets of RDF/XML files decoded as Java does (tables generated from Java by `tools/JavaCharsets.java`), language tags
+in Jena's case, and labels chosen by sorted language tag.
 
 Known differences, where Python cannot do what Java does:
 
 - `TransitionSnapshot.timeout_duration` is a `timedelta`, which holds at most 999,999,999 days. For a longer timeout
   (which Java's `Duration` still holds) it gives `None`, as it does where Java's `Duration.parse` fails as well; the
   timeout itself stays readable as written (`timeout`).
+- Saving as RDF/XML refuses what Jena's writer refuses: properties that do not end in an XML name, and namespaces
+  that are not valid URNs or HTTP IRIs. Jena checks more IRI rules there (jena-iri3986); Python checks these.
 - `PassDocument.revision` counts the changes made through the element views. rdflib reports no changes, so a direct
   change of `doc.raw_graph` is noticed only if it changes the number of statements; Java counts every change.
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import time
 import warnings
 import xml.parsers.expat
@@ -15,11 +16,13 @@ import rdflib
 import rdflib.parser
 import rdflib.plugin
 from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
+from rdflib.namespace import NamespaceManager
 from rdflib.term import Node
 
-from . import _inference
+from . import _inference, _iri_split
 from ._iri_repair import decode, scan_rdf_xml
 from ._jsonld_repair import scan_json_ld
+from ._lang_tags import format_tag, json_ld_keeps, split_direction
 from ._literal_check import check as check_literals
 from ._literal_check import is_valid as literal_is_valid
 from ._literal_lines import turtle_lines
@@ -116,14 +119,16 @@ class PassDocument:
         repair = iri_handling is IriHandling.REPAIR
         text: str | None = None
         original: str | None = None  # the text as written: line numbers of invalid literals are searched in it
+        # Every format is decoded as Java does: a byte order mark, else an XML declaration's encoding, else UTF-8;
+        # bytes that are not valid there become U+FFFD
+        original = decode(data)
         if fmt is RdfFormat.RDF_XML:
-            original = decode(data)
             scan = scan_rdf_xml(original, repair=repair)
         elif fmt is RdfFormat.JSON_LD:
-            original = data.decode("utf-8-sig")
             scan = scan_json_ld(original, repair=repair)
         else:
             scan = None
+            text = original
         if scan is not None:
             issues += scan.issues
             if iri_handling is IriHandling.STRICT and scan.issues:
@@ -144,6 +149,7 @@ class PassDocument:
                 else:
                     graph.parse(data=data, format=fmt.value, publicID=base_iri)
                     text = data.decode("utf-8", errors="replace")
+                _languages_as_jena(graph, fmt is RdfFormat.JSON_LD)
             except Exception as e:  # rdflib raises many kinds (SAX, syntax, type errors)
                 raise UnreadableDocumentError(f"Not a readable {fmt.name} document: {source}: {e}") from e
             if fmt is RdfFormat.TURTLE:
@@ -366,10 +372,30 @@ class PassDocument:
         path.write_bytes(self.serialize(fmt, links=links))
 
     def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:
+        """The document in the given format. Raises ValueError where it cannot be written in that format, as Java
+        does: in RDF/XML every property must end in an XML name (split as Jena does), such as ``#count``; a property
+        such as ``http://example.org/props/9`` cannot be written there (nor read back)."""
         graph = self._raw
         if links is Links.BOTH_DIRECTIONS:
             graph = _inference.with_inverse_links(self._raw, self._current_hierarchy())
-        return graph.serialize(format=fmt.value, encoding="utf-8")
+        if fmt is RdfFormat.RDF_XML:
+            for p in sorted({str(p) for p in graph.predicates() if isinstance(p, URIRef)}):
+                namespace, local = _iri_split.split(p)
+                if not _writable_namespace(namespace):
+                    raise ValueError(f"Could not write the document as {fmt.name}: Not an RDF IRI: <{namespace}>")
+                if not local:
+                    raise ValueError(f"Could not write the document as {fmt.name}: {p} (the property does not end in "
+                                     "an XML name)")
+        names = graph.namespace_manager
+        if fmt is RdfFormat.RDF_XML:
+            # element names as Jena writes them: rdflib's own split would write "max%20count" as an element name
+            graph.namespace_manager = _JenaQnames(graph)
+        try:
+            return graph.serialize(format=fmt.value, encoding="utf-8")
+        except Exception as e:  # rdflib raises many kinds
+            raise ValueError(f"Could not write the document as {fmt.name}: {e}") from e
+        finally:
+            graph.namespace_manager = names
 
     # ---------------------------------------------------------------- internals for the views
 
@@ -482,24 +508,94 @@ def _quiet_rdflib():
     term_log = logging.getLogger("rdflib.term")
     level = term_log.level
     normalize = rdflib.NORMALIZE_LITERALS
+    valid_langtag = rdflib.term._is_valid_langtag
     term_log.setLevel(logging.CRITICAL)
     rdflib.NORMALIZE_LITERALS = False
+    # any language tag is readable, as in Jena (rdflib refuses tags such as "en_US" or "123")
+    rdflib.term._is_valid_langtag = lambda tag: True
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             yield
     finally:
+        rdflib.term._is_valid_langtag = valid_langtag
         rdflib.NORMALIZE_LITERALS = normalize
         term_log.setLevel(level)
+
+
+def _languages_as_jena(graph: Graph, json_ld: bool) -> None:
+    """Language tags as Jena keeps them: in Jena's case (EN-us becomes en-US), without an RDF 1.2 base direction
+    (en--ltr is en), and in JSON-LD only well-formed ones (the JSON-LD processor drops values with other tags).
+    Raises ValueError for a base direction other than ltr and rtl, as Jena does."""
+    changes: list[tuple[tuple, Literal | None]] = []
+    for s, p, o in graph:
+        if not isinstance(o, Literal) or o.language is None:
+            continue
+        if json_ld and not json_ld_keeps(o.language):
+            changes.append(((s, p, o), None))
+            continue
+        tag = format_tag(split_direction(o.language))
+        if tag != o.language:
+            changes.append(((s, p, o), Literal(str(o), lang=tag or None)))
+    for triple, replacement in changes:
+        graph.remove(triple)
+        if replacement is not None:
+            graph.add((triple[0], triple[1], replacement))
+
+
+class _JenaQnames(NamespaceManager):
+    """Qualified names for RDF/XML with the namespace and local name Jena gives a property (see _iri_split); the
+    prefixes are the graph's, new namespaces get ns1, ns2, ... as with rdflib."""
+
+    def __init__(self, graph: Graph):
+        super().__init__(graph, bind_namespaces="none")
+
+    def compute_qname_strict(self, uri: str, generate: bool = True) -> tuple[str, str, str]:
+        namespace, name = _iri_split.split(str(uri))
+        if not name:
+            raise ValueError(f"{uri} does not end in an XML name")
+        ns = URIRef(namespace)
+        prefix = self.store.prefix(ns)
+        if prefix is None:
+            num = 1
+            while self.store.namespace(f"ns{num}") is not None:
+                num += 1
+            prefix = f"ns{num}"
+            self.bind(prefix, ns)
+        return prefix, ns, name
+
+
+_URN_NAMESPACE = re.compile(r"urn:(?![xX]-)[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]:[^?]*", re.ASCII)
+
+
+def _writable_namespace(namespace: str) -> bool:
+    """Whether Jena's RDF/XML writer accepts a property's namespace: the IRI rules Jena checks there for URNs and
+    HTTP (a part of jena-iri3986's checks; the namespace of a property is usually an http IRI or a URN)."""
+    scheme = namespace.split(":", 1)[0]
+    if scheme.lower() == "urn":
+        return _URN_NAMESPACE.fullmatch(namespace) is not None
+    if scheme.lower() in ("http", "https"):
+        return scheme == scheme.lower() and not namespace[len(scheme) + 1:].startswith("///")
+    return True
 
 
 class _RootFound(Exception):
     pass
 
 
+#: A character XML 1.0 does not allow anywhere in a document
+_NOT_XML_CHAR = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
 def _require_qualified_root(text: str, source: str) -> None:
     """RDF/XML needs a namespaced root element (rdf:RDF or a typed node); rdflib would read any other XML file,
-    such as an HTML export, as an empty model."""
+    such as an HTML export, as an empty model. And it must consist of XML characters: expat lets NUL characters pass
+    (and so reads UTF-16 without a byte order mark, decoded as UTF-8), Java's XML parser does not."""
+    bad = _NOT_XML_CHAR.search(text)
+    if bad:
+        line = text.count("\n", 0, bad.start()) + 1
+        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: line {line}: the character "
+                                      f"U+{ord(bad.group()):04X} is not allowed in XML")
     parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
     root: list[str] = []
 
