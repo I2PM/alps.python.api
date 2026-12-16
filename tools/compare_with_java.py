@@ -26,6 +26,10 @@ from conformance import model_files  # noqa: E402
 
 
 def main() -> int:
+    # differences may hold any character; a console in a legacy code page must not stop the comparison
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--suite", required=True, type=Path, help="the alps.conformance folder")
     parser.add_argument("--java-api", required=True, type=Path, help="alps-java-api-<version>-all.jar")

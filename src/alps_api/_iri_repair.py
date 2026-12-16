@@ -11,14 +11,16 @@ import bisect
 import codecs
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
+from . import _java_charsets
 from .issues import LoadIssue, LoadIssueKind
 
 RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 
 _RDF_PREFIX = re.compile(r"xmlns:([\w.-]+)\s*=\s*([\"'])(?:" + re.escape(RDF_NS) + r"|&rdf;)\2")
 _ENTITY = re.compile(r"<!ENTITY\s+[\w.-]+\s+([\"'])(.*?)\1\s*>", re.DOTALL)
-_XML_ENCODING = re.compile(r"^<\?xml[^>]*encoding\s*=\s*[\"']([\w.:-]+)[\"']")
+_XML_ENCODING = re.compile(r"^<\?xml[^>]*encoding\s*=\s*[\"']([\w.:-]+)[\"']", re.ASCII)  # \w as in Java
 _REFERENCE = re.compile(r"#?[\w.:-]+")
 
 #: Characters that are never allowed in an IRI (except brackets in an IPv6 host).
@@ -34,23 +36,40 @@ class ScanResult:
 
 
 def decode(data: bytes) -> str:
-    """Decodes RDF/XML bytes, honoring a byte order mark and the XML declaration's encoding."""
+    """Decodes RDF/XML bytes as Java does: honoring a byte order mark, else the XML declaration's encoding (UTF-8 if
+    there is none or Java does not know it). Bytes that are not valid in the charset become U+FFFD."""
     if data.startswith(codecs.BOM_UTF8):
-        return data[3:].decode("utf-8")
+        return data[3:].decode("utf-8", errors="replace")
     if data.startswith(codecs.BOM_UTF16_BE):
-        return data[2:].decode("utf-16-be")
+        return data[2:].decode("utf-16-be", errors="replace")
     if data.startswith(codecs.BOM_UTF16_LE):
-        return data[2:].decode("utf-16-le")
+        return data[2:].decode("utf-16-le", errors="replace")
     head = data[:200].decode("latin-1")
     match = _XML_ENCODING.search(head)
-    encoding = "utf-8"
-    if match:
+    name = match.group(1).lower() if match else "utf-8"
+    table = _java_charsets.BY_NAME.get(name)
+    if table is not None:
+        return _decode_single_byte(data, table)
+    encoding = _java_charsets.UNICODE.get(name)
+    if encoding is None:
+        # Charsets beyond the generated tables (East Asian ones, for example): Python's codec of the same name
         try:
-            codecs.lookup(match.group(1))
-            encoding = match.group(1)
+            encoding = codecs.lookup(name).name
         except LookupError:
-            pass  # keep UTF-8
+            encoding = "utf-8"  # as Java, which keeps UTF-8 for a charset it does not know
     return data.decode(encoding, errors="replace")
+
+
+@lru_cache(maxsize=None)
+def _single_byte_map(index: int) -> dict[int, str]:
+    table = _java_charsets.TABLES[index]
+    offset = 256 - len(table)
+    return {offset + b: c for b, c in enumerate(table)}
+
+
+def _decode_single_byte(data: bytes, index: int) -> str:
+    """Java's decoding of a single-byte charset, from the table Java generated (tools/JavaCharsets.java)."""
+    return data.decode("latin-1").translate(_single_byte_map(index))
 
 
 def encode(iri: str) -> str:
