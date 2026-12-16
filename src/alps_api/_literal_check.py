@@ -13,10 +13,17 @@ from rdflib import RDF, XSD, Graph, Literal, URIRef
 
 from .issues import LoadIssue, LoadIssueKind
 
-_DURATION = re.compile(r"-?P(?=\d|T\d)(\d+Y)?(\d+M)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?")
-_DAY_TIME = re.compile(r"-?P(?=\d|T\d)(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?")
-_YEAR_MONTH = re.compile(r"-?P(?=\d)(\d+Y)?(\d+M)?")
+# The XSD duration types: their XML Schema form, ASCII digits, and at most 2,147,483,647 years, months, days, hours
+# and minutes each (Jena's limit; seconds have none); spaces, tabs, line feeds and carriage returns at either end
+# (FORMAT.md in alps.conformance).
+_WS = "[ \\t\\n\\r]*"
+_DURATION = re.compile(_WS + r"-?P(?=[0-9]|T[0-9])(?:([0-9]+)Y)?(?:([0-9]+)M)?(?:([0-9]+)D)?"
+                       r"(?:T(?=[0-9])(?:([0-9]+)H)?(?:([0-9]+)M)?(?:[0-9]+(?:\.[0-9]+)?S)?)?" + _WS)
+_DAY_TIME = re.compile(_WS + r"-?P(?=[0-9]|T[0-9])(?:([0-9]+)D)?(?:T(?=[0-9])(?:([0-9]+)H)?(?:([0-9]+)M)?"
+                       r"(?:[0-9]+(?:\.[0-9]+)?S)?)?" + _WS)
+_YEAR_MONTH = re.compile(_WS + r"-?P(?=[0-9])(?:([0-9]+)Y)?(?:([0-9]+)M)?" + _WS)
 _PATTERNS = {XSD.duration: _DURATION, XSD.dayTimeDuration: _DAY_TIME, XSD.yearMonthDuration: _YEAR_MONTH}
+_INT_MAX = 2_147_483_647
 
 
 def is_valid(literal: Literal) -> bool:
@@ -25,7 +32,8 @@ def is_valid(literal: Literal) -> bool:
         return True
     pattern = _PATTERNS.get(datatype)
     if pattern is not None:
-        return pattern.fullmatch(str(literal).strip()) is not None
+        m = pattern.fullmatch(str(literal))
+        return m is not None and all(int(g) <= _INT_MAX for g in m.groups() if g is not None)
     return not literal.ill_typed
 
 

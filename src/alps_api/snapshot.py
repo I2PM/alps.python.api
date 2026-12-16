@@ -327,20 +327,54 @@ _JAVA_DURATION = re.compile(
 
 def parse_day_time_duration(text: str) -> timedelta | None:
     """A day-time duration (PT5M, P1DT2H) as a timedelta, read like Java's Duration.parse; None if it cannot be
-    read that way (year-month durations such as P1M, or invalid values)."""
+    read that way (year-month durations such as P1M, invalid values, values beyond Java's range of a long of
+    seconds), and None too for the values Java reads but a timedelta cannot hold (beyond 999,999,999 days)."""
+    parsed = java_duration(text)
+    if parsed is None:
+        return None
+    seconds, nanos = parsed
+    try:
+        return timedelta(seconds=seconds, microseconds=nanos / 1000)
+    except OverflowError:
+        return None
+
+
+_LONG_MIN, _LONG_MAX = -(2 ** 63), 2 ** 63 - 1
+_NANOS = 1_000_000_000
+
+
+def _long(value: int) -> int:
+    if not _LONG_MIN <= value <= _LONG_MAX:
+        raise OverflowError
+    return value
+
+
+def java_duration(text: str) -> tuple[int, int] | None:
+    """Java's Duration.parse: (seconds, nanoseconds 0-999,999,999), or None where it throws, also where a number or
+    a step of its arithmetic leaves the range of a long (FORMAT.md in alps.conformance)."""
     m = _JAVA_DURATION.fullmatch(text)
     if m is None or not (m.group(2) or m.group(4) or m.group(5) or m.group(6)):
         return None
     if m.group(3) is not None and not (m.group(4) or m.group(5) or m.group(6)):
         return None  # "P1DT": a T must be followed by a part
-    negate = -1 if m.group(1) == "-" else 1
-    days, hours, minutes = (int(g) if g else 0 for g in (m.group(2), m.group(4), m.group(5)))
-    seconds = int(m.group(6)) if m.group(6) else 0
-    fraction = m.group(7) or ""
-    nanos = int((fraction + "000000000")[:9]) if fraction else 0
-    if seconds < 0 or (m.group(6) or "").startswith("-"):
-        nanos = -nanos
-    return negate * timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds, microseconds=nanos / 1000)
+    try:
+        days, hours, minutes, secs = (_long(_long(int(g)) * unit) if g else 0
+                                      for g, unit in ((m.group(2), 86_400), (m.group(4), 3_600), (m.group(5), 60),
+                                                      (m.group(6), 1)))
+        fraction = m.group(7) or ""
+        nanos = int((fraction + "000000000")[:9]) if fraction else 0
+        if (m.group(6) or "").startswith("-"):
+            nanos = -nanos
+        seconds = _long(days + _long(hours + _long(minutes + secs)))
+        seconds, nanos = _long(seconds + nanos // _NANOS), nanos % _NANOS  # ofSeconds(seconds, nanos)
+        if m.group(1) == "-":  # negated(): exact, the whole seconds truncated must fit a long, then ofSeconds
+            total = -(seconds * _NANOS + nanos)
+            whole = _long(-(-total // _NANOS) if total < 0 else total // _NANOS)
+            rest = total - whole * _NANOS
+            seconds, nanos = _long(whole + rest // _NANOS), rest % _NANOS
+    except OverflowError:
+        return None
+    return seconds, nanos
 
 
 class TransitionSnapshot(ElementSnapshot):

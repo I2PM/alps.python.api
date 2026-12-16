@@ -15,6 +15,10 @@
   unchanged and the checks are the same.
 - Fix: the line of an invalid literal in JSON-LD whose IRIs were repaired is now its line in the file, as in
   alps.java.api (it was line 1). Found by the conformance suite.
+- Durations as in alps.java.api: duration literals with more than 2,147,483,647 years, months, days, hours or minutes
+  are reported as invalid (Jena's limit); white space around them means only spaces, tabs and line breaks. A timeout
+  gives no `timeout_duration` where Java's `Duration.parse` leaves the range of a long of seconds, nor where a
+  `timedelta` cannot hold it (beyond 999,999,999 days); such timeouts raised an `OverflowError` before.
 - The checks against alps.java.api now use the shared conformance suite
   ([alps.conformance](https://github.com/I2PM/alps.conformance)) instead of files of their own.
 
