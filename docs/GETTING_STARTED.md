@@ -27,7 +27,8 @@ Then save the program as `getting_started.py` and run it with a folder for its f
 python getting_started.py
 ```
 
-Everything below is in the package `alps_api`; the program imports `PassDocument` and `StateKind` from it.
+Everything below is in the package `alps_api`; the program imports `PassDocument`, `StateKind` and the
+element types it looks up (`Subject`, `SubjectBehavior`, `Transition`) from it.
 
 ## 2. The parts of a PASS model
 
@@ -63,7 +64,6 @@ subjects and the two kinds of message:
 doc = PassDocument.create("http://example.org/order")
 model = doc.create_process_model("OrderProcess")
 layer = model.create_layer("BaseLayer")
-layer.priority = 1
 
 customer = layer.create_subject("Customer")
 customer.set_label("Customer", "en")
@@ -163,12 +163,12 @@ start at the initial state and follow the transitions, as in step 9.
 
 ## 6. Find elements
 
-Every element can be found by its ID. `element_by_id` returns it already as the type it has in the model (here a
-`Subject`), so there is nothing to convert; it returns `None` if no element has the ID:
+Every element can be found by its ID. Give the kind you expect, and you get an element of that type (a type checker
+sees `Subject | None`), or `None` if there is none of that kind:
 
 <!-- snippet: find -->
 ```python
-found = loaded.element_by_id("Customer")
+found = loaded.element_by_id("Customer", Subject)
 for language, text in found.labels.items():
     print(f"{language}: {text}")
 for exchange in loaded.process_models[0].message_exchanges:
@@ -192,7 +192,7 @@ validate the model:
 
 <!-- snippet: validate -->
 ```python
-shop_sbd = loaded.element_by_id("SBD_Shop")
+shop_sbd = loaded.element_by_id("SBD_Shop", SubjectBehavior)
 check_stock = shop_sbd.create_state("CheckStock", StateKind.DO)   # not connected yet
 report = loaded.validate()
 print(f"conforms: {str(report.conforms).lower()}")
@@ -204,8 +204,6 @@ for issue in report.issues:
 conforms: true
 WARNING state-dead-end: State 'CheckStock': has no outgoing transition and is not an end state
 WARNING state-unreachable: State 'CheckStock': cannot be reached from the initial state of its behavior
-INFO behavior-priority: SubjectBehavior 'SBD_Customer': A behavior should have exactly one priority number
-INFO behavior-priority: SubjectBehavior 'SBD_Shop': A behavior should have exactly one priority number
 ```
 
 Python writes a boolean as `True`; `str(...).lower()` prints `true`, as the other languages do, so that the output
@@ -216,8 +214,7 @@ Each finding has a severity, a rule name and a message:
 - `ERROR`: the model breaks a rule of PASS, for example a state that is both a send state and an end state. A model
   *conforms* if it has no errors.
 - `WARNING`: probably a mistake, or something unfinished, like the new state here.
-- `INFO`: unusual, but it may be intended. Here: the behaviors have no priority number, which only matters for models
-  with several behaviors per subject.
+- `INFO`: unusual, but it may be intended.
 
 Validation only reads the model; it never changes it. With `ValidationOptions` you choose checks
 (`only(...)`, `without(...)`), switch rules off (`disable("behavior-priority")`) and validate automatically on
@@ -230,7 +227,7 @@ sending the delivery. Then validate again and save:
 
 <!-- snippet: fix -->
 ```python
-order_received = loaded.element_by_id("OrderReceived")
+order_received = loaded.element_by_id("OrderReceived", Transition)
 send_delivery_state = order_received.target
 order_received.target = check_stock
 shop_sbd.create_transition("StockChecked", check_stock, send_delivery_state)
@@ -240,10 +237,10 @@ loaded.save(folder / "order-process.owl")
 ```
 
 ```text
-conforms: true, issues: 2
+conforms: true, issues: 0
 ```
 
-The two warnings are gone; the two `INFO` findings remain. Changes keep the model consistent: setting `target`
+The warnings are gone. Changes keep the model consistent: setting `target`
 replaces the old target in every form the file states it, and `element.delete()` removes an element with everything
 that only exists for it (a deleted state takes its transitions along, a deleted subject its behaviors and message
 exchanges).
@@ -305,9 +302,7 @@ Order from Customer to Shop
 conforms: true
 WARNING state-dead-end: State 'CheckStock': has no outgoing transition and is not an end state
 WARNING state-unreachable: State 'CheckStock': cannot be reached from the initial state of its behavior
-INFO behavior-priority: SubjectBehavior 'SBD_Customer': A behavior should have exactly one priority number
-INFO behavior-priority: SubjectBehavior 'SBD_Shop': A behavior should have exactly one priority number
-conforms: true, issues: 2
+conforms: true, issues: 0
 Order is received by Shop in AwaitOrder
 Customer: SendOrder -> AwaitDelivery -> Enjoy
 Delivery is received by Customer in AwaitDelivery

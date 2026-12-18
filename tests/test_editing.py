@@ -12,7 +12,10 @@ from alps_api import (
     BehaviorKind,
     LayerKind,
     PassDocument,
+    State,
     StateKind,
+    Subject,
+    SubjectBehavior,
     SubjectKind,
     TransitionKind,
 )
@@ -24,6 +27,7 @@ def created() -> PassDocument:
     model = doc.create_process_model("Model")
     layer = model.create_layer("Base", LayerKind.BASE)
     layer.priority = 1
+    model.create_layer("Extension", LayerKind.EXTENSION)
     customer = layer.create_subject("Customer")
     shop = layer.create_subject("Shop")
     bank = layer.create_subject("Bank", SubjectKind.INTERFACE)
@@ -39,10 +43,12 @@ def created() -> PassDocument:
     done.is_end_state = True
     cb.create_transition("T1", send, wait).set_message(shop, order)
     t2 = cb.create_transition("T2", wait, done)
+    t2.priority = 2
     t2.set_message(shop, invoice)
     cb.create_transition("T3", wait, done, TransitionKind.TIME).set_timeout(timedelta(hours=2, minutes=30))
 
     sb = shop.create_base_behavior("SBD_Shop")
+    sb.priority = 2
     receive = sb.create_state("Receive", StateKind.RECEIVE)
     answer = sb.create_state("Answer", StateKind.SEND)
     end = sb.create_state("End", StateKind.DO)
@@ -80,6 +86,46 @@ def test_the_created_model_reads_back() -> None:
     assert doc.element_by_id("T3").timeout == "PT2H30M"
     assert doc.element_by_id("Temp") is None and doc.element_by_id("T4") is None
     assert doc.validate().conforms
+
+
+def test_new_layers_and_behaviors_get_priorities() -> None:
+    # As the PASS tools write it: layers numbered in creation order, behaviors 1
+    doc = PassDocument.create("http://example.org/edit")
+    model = doc.create_process_model("Model")
+    layer = model.create_layer("Base", LayerKind.BASE)
+    assert layer.priority == 1
+    assert model.create_layer("Extension", LayerKind.EXTENSION).priority == 2
+    layer.priority = 7
+    assert model.create_layer("Third").priority == 8
+    customer = layer.create_subject("Customer")
+    sbd = customer.create_base_behavior("SBD_Customer")
+    assert sbd.priority == 1
+    assert customer.create_behavior("Guard", BehaviorKind.GUARD).priority == 1
+    sbd.priority = 3
+    assert sbd.priority == 3
+    a = sbd.create_state("A", StateKind.DO)
+    b = sbd.create_state("B", StateKind.DO)
+    sent = sbd.create_transition("T", a, b)
+    sent.priority = 2
+    assert sent.priority == 2
+    report = doc.validate()
+    assert not report.of_rule("behavior-priority")
+    assert not report.of_rule("layer-priority")
+
+
+def test_element_by_id_with_kind() -> None:
+    doc = created()
+    customer = doc.element_by_id("Customer")
+    sbd = doc.element_by_id("SBD_Customer")
+    assert doc.element_by_id("Customer", Subject) is customer
+    assert doc.element_by_id("SBD_Customer", SubjectBehavior) is sbd
+    assert doc.element_by_id("Customer", State) is None, "not of that kind"
+    assert doc.element_by_id("Nobody", Subject) is None
+    # Several elements with one ID: of those of the kind, the one with the smallest IRI
+    dup = sbd.create_state("Dup", StateKind.DO)
+    dup.id = "Customer"
+    assert doc.element_by_id("Customer", Subject) is customer
+    assert doc.element_by_id("Customer", State) is dup
 
 
 def test_rejected_edits_change_nothing() -> None:

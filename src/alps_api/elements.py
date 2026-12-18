@@ -465,10 +465,15 @@ class ProcessModel(InteractionContainer):
         return ProcessSnapshot(self)
 
     def create_layer(self, element_id: str, kind: LayerKind = LayerKind.STANDARD) -> ModelLayer:
-        """Adds a new layer to this model."""
+        """Adds a new layer to this model. It gets the next priority number in the model (1 for the first), as the
+        PASS tools write it."""
+        # The PASS tools number the layers of a model 1, 2, ... in the order they are created.
+        priority = max((layer.priority or 0 for layer in self.layers), default=0) + 1
         layer = self._doc._create_element(element_id, _u(kind.value))
         self._link(_u(_SP.contains), layer)
-        return self._doc._view(layer.node)  # type: ignore[return-value]
+        view: ModelLayer = self._doc._view(layer.node)  # type: ignore[assignment]
+        view.priority = priority
+        return view
 
     def _dependents(self) -> list[PassElement]:
         # everything inside the model goes with it, even elements another container shares
@@ -490,10 +495,13 @@ class ModelLayer(InteractionContainer):
 
     @property
     def priority(self) -> int | None:
+        """The layer's hasPriorityNumber. A new layer gets the next number in its process model (1 for the first),
+        as the PASS tools write it."""
         return self._integer(_u(_SP.hasPriorityNumber))
 
     @priority.setter
     def priority(self, value: int | None) -> None:
+        """Sets hasPriorityNumber (a positive number), replacing the previous one; None removes it."""
         self._set_integer(_u(_SP.hasPriorityNumber), value, XSD.positiveInteger)
 
     @property
@@ -568,7 +576,8 @@ class Subject(PassElement):
         return self.create_behavior(element_id, BehaviorKind.BASE)
 
     def create_behavior(self, element_id: str, kind: BehaviorKind) -> SubjectBehavior:
-        """Adds a behavior of the given kind (BASE is the same as create_base_behavior)."""
+        """Adds a behavior of the given kind (BASE is the same as create_base_behavior). It gets priority 1, as the
+        PASS tools write it."""
         if kind is BehaviorKind.BASE and self.base_behavior is not None:
             raise ValueError(f"{self!r} already has a base behavior")
         containers = [c for c in self.containers if isinstance(c, InteractionContainer)]
@@ -579,7 +588,9 @@ class Subject(PassElement):
         # PASS tools also list behaviors in the layers and models that hold the subject
         for container in containers:
             container._link(_u(_SP.contains), behavior)
-        return self._doc._view(behavior.node)  # type: ignore[return-value]
+        view: SubjectBehavior = self._doc._view(behavior.node)  # type: ignore[assignment]
+        view.priority = 1  # as the PASS tools write it
+        return view
 
     @property
     def incoming_message_exchanges(self) -> list[MessageExchange]:
@@ -639,7 +650,13 @@ class SubjectBehavior(PassElement):
 
     @property
     def priority(self) -> int | None:
+        """hasPriorityNumber. New behaviors get 1, as the PASS tools write it."""
         return self._integer(_u(_SP.hasPriorityNumber))
+
+    @priority.setter
+    def priority(self, value: int | None) -> None:
+        """Sets hasPriorityNumber (a positive number), replacing the previous one; None removes it."""
+        self._set_integer(_u(_SP.hasPriorityNumber), value, XSD.positiveInteger)
 
     @property
     def states(self) -> list[State]:
@@ -864,7 +881,13 @@ class Transition(PassElement):
 
     @property
     def priority(self) -> int | None:
+        """hasPriorityNumber."""
         return self._integer(_u(_SP.hasPriorityNumber))
+
+    @priority.setter
+    def priority(self, value: int | None) -> None:
+        """Sets hasPriorityNumber (a positive number), replacing the previous one; None removes it."""
+        self._set_integer(_u(_SP.hasPriorityNumber), value, XSD.positiveInteger)
 
     @property
     def source(self) -> State | None:

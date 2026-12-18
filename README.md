@@ -41,7 +41,7 @@ for model in doc.process_models:
             for t in state.outgoing_transitions:
                 print("  ", state.label, t.kind.name, "->", t.target.label, t.message_type, t.partner)
 
-shop = doc.element_by_id("Shop")
+shop = doc.element_by_id("Shop", Subject)          # a Subject, or None; without a kind: any element
 state.value("http://www.imi.kit.edu/abstract-pass-ont#hasSimpleSimDurationMeanValue")   # e.g. "PT5M"
 behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inverse is read automatically
 

@@ -6,6 +6,12 @@
   sorted by code points, which differs only for IRIs with characters above U+FFFF. `element_by_id` picks the same
   element as Java when several share an ID.
 - New: [Getting started](docs/GETTING_STARTED.md), a tutorial whose program and output a test keeps up to date.
+- New: `doc.element_by_id(id, Subject)` finds an element of a given kind by its ID; a type checker sees
+  `Subject | None`.
+- New layers and behaviors get a priority number, as the PASS tools write it: layers 1, 2, ... in the order they are
+  created in a process model (the highest existing number + 1), behaviors 1. Validation no longer reports
+  `layer-priority` and `behavior-priority` for models built with the library. New: a `priority` setter on behaviors
+  and transitions.
 
 ## 1.1.1 (2026-12-16)
 

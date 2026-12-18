@@ -12,10 +12,13 @@ from pathlib import Path
 from alps_api import (
     BehaviorKind,
     LayerKind,
+    ModelLayer,
     PassDocument,
     PassElement,
     StateKind,
+    SubjectBehavior,
     SubjectKind,
+    Transition,
     TransitionKind,
     UnreadableDocumentError,
 )
@@ -160,7 +163,10 @@ def run_scenario(suite: Path, scenario: Path) -> PassDocument:
             kind = TransitionKind[step["kind"]] if "kind" in step else None
             el("behavior").create_transition(step["id"], el("source"), el("target"), kind)
         elif op == "set_priority":
-            el("element").priority = step["value"]
+            target = el("element")   # a layer, a behavior or a transition
+            if not isinstance(target, (ModelLayer, SubjectBehavior, Transition)):
+                raise ValueError(f"set_priority on {target!r}")
+            target.priority = step["value"]
         elif op == "set_start_subject":
             el("element").is_start_subject = step["value"]
         elif op == "set_maximum_instances":

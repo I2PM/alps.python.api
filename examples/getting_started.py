@@ -8,7 +8,7 @@ The parts between the "# [name]" and "# [/name]" lines are shown in the tutorial
 import sys
 from pathlib import Path
 
-from alps_api import PassDocument, StateKind
+from alps_api import PassDocument, StateKind, Subject, SubjectBehavior, Transition
 
 
 def main(folder: Path) -> None:
@@ -16,7 +16,6 @@ def main(folder: Path) -> None:
     doc = PassDocument.create("http://example.org/order")
     model = doc.create_process_model("OrderProcess")
     layer = model.create_layer("BaseLayer")
-    layer.priority = 1
 
     customer = layer.create_subject("Customer")
     customer.set_label("Customer", "en")
@@ -71,7 +70,7 @@ def main(folder: Path) -> None:
     # [/read]
 
     # [find]
-    found = loaded.element_by_id("Customer")
+    found = loaded.element_by_id("Customer", Subject)
     for language, text in found.labels.items():
         print(f"{language}: {text}")
     for exchange in loaded.process_models[0].message_exchanges:
@@ -79,7 +78,7 @@ def main(folder: Path) -> None:
     # [/find]
 
     # [validate]
-    shop_sbd = loaded.element_by_id("SBD_Shop")
+    shop_sbd = loaded.element_by_id("SBD_Shop", SubjectBehavior)
     check_stock = shop_sbd.create_state("CheckStock", StateKind.DO)   # not connected yet
     report = loaded.validate()
     print(f"conforms: {str(report.conforms).lower()}")
@@ -88,7 +87,7 @@ def main(folder: Path) -> None:
     # [/validate]
 
     # [fix]
-    order_received = loaded.element_by_id("OrderReceived")
+    order_received = loaded.element_by_id("OrderReceived", Transition)
     send_delivery_state = order_received.target
     order_received.target = check_stock
     shop_sbd.create_transition("StockChecked", check_stock, send_delivery_state)
