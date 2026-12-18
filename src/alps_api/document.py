@@ -26,7 +26,7 @@ from ._lang_tags import format_tag, json_ld_keeps, split_direction
 from ._literal_check import check as check_literals
 from ._literal_check import is_valid as literal_is_valid
 from ._literal_lines import turtle_lines
-from .elements import VIEW_TYPES, PassElement, ProcessModel
+from .elements import VIEW_TYPES, PassElement, ProcessModel, by_iri, utf16_key
 from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
 from .vocab import Alps, StandardPass
@@ -214,7 +214,7 @@ class PassDocument:
                 view = self._view(node)
                 if isinstance(view, kind):
                     result.append(view)
-        return sorted(result, key=lambda e: e.iri)
+        return sorted(result, key=by_iri)
 
     def element(self, iri: str) -> PassElement | None:
         node = URIRef(iri)
@@ -222,9 +222,9 @@ class PassDocument:
 
     def element_by_id(self, element_id: str) -> PassElement | None:
         """The element whose hasModelComponentID equals the id; with several, the one with the smallest IRI."""
-        found = sorted(str(s) for s, o in self._raw.subject_objects(_ID)
-                       if isinstance(s, URIRef) and isinstance(o, Literal) and str(o) == element_id)
-        return self._view(URIRef(found[0])) if found else None
+        found = [str(s) for s, o in self._raw.subject_objects(_ID)
+                 if isinstance(s, URIRef) and isinstance(o, Literal) and str(o) == element_id]
+        return self._view(URIRef(min(found, key=utf16_key))) if found else None
 
     def label_of(self, iri: str) -> str | None:
         """The label of any resource, e.g. a class the model defines (rdfs:label, else hasModelComponentLabel)."""

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were
+  sorted by code points, which differs only for IRIs with characters above U+FFFF. `element_by_id` picks the same
+  element as Java when several share an ID.
+- New: [Getting started](docs/GETTING_STARTED.md), a tutorial whose program and output a test keeps up to date.
+
 ## 1.1.1 (2026-12-16)
 
 - Fix: saving with links in both directions (the default) now also writes the reverse of a link's super-property,

@@ -13,6 +13,9 @@ counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on 
 > compatibility: minor versions only add. SiSi is experimental, like its Java port, and may still change. See
 > [CHANGELOG.md](CHANGELOG.md).
 
+**New to the library?** [Getting started](https://github.com/I2PM/alps.python.api/blob/main/docs/GETTING_STARTED.md) builds, saves, loads, checks and walks through a
+small process model in about 15 minutes.
+
 ## Installing
 
 ```sh
@@ -22,6 +25,8 @@ pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.1/alp
 or, from a clone, `pip install .`. Python 3.10 or later; the dependencies are rdflib and pySHACL.
 
 ## Quick start
+
+A longer introduction, step by step, is [Getting started](https://github.com/I2PM/alps.python.api/blob/main/docs/GETTING_STARTED.md).
 
 ```python
 from alps_api import PassDocument, Subject, StateKind, StandardPass

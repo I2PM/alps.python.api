@@ -39,7 +39,7 @@ def model_files(model: Path) -> dict[str, str]:
         doc = PassDocument.load(model)
     except UnreadableDocumentError:
         return {"reading.txt": "unreadable\n"}
-    models = sorted(doc.process_models, key=lambda m: m.iri)
+    models = doc.process_models
     files = {
         "load-issues.txt": _text(f"{i.kind.name} {i.line} {i.occurrences} | {_one_line(i.message)}"
                                  for i in doc.load_issues),
@@ -62,31 +62,31 @@ def model_files(model: Path) -> dict[str, str]:
 
 def reading(doc: PassDocument) -> list[str]:
     out: list[str] = []
-    for m in _sorted(doc.process_models):
+    for m in doc.process_models:
         out.append(f"model {m.iri}{_label(m)}")
-        for layer in _sorted(m.layers):
+        for layer in m.layers:
             out.append(f"  layer {layer.iri} kind={layer.kind.name} priority={_num(layer.priority)}"
                        f" extends={_iris(layer.extended_layers)}")
-        for s in _sorted(m.subjects):
+        for s in m.subjects:
             out.append(f"  subject {s.iri}{_label(s)} kind={s.kind.name} start={_bool(s.is_start_subject)}"
                        f" extends={_iri(s.extended_subject)} max={_num(s.maximum_instances)}")
-            for b in _sorted(s.behaviors):
+            for b in s.behaviors:
                 out.append(f"    behavior {b.iri} kind={b.kind.name} initial={_iri(b.initial_state)}"
                            f" ends={_iris(b.end_states)}")
-                for st in _sorted(b.states):
+                for st in b.states:
                     out.append(f"      state {st.iri}{_label(st)} kind={st.kind.name}"
                                f" initial={_bool(st.is_initial_state)} end={_bool(st.is_end_state)}"
                                f" out={_iris(st.outgoing_transitions)}")
-                for t in _sorted(b.transitions):
+                for t in b.transitions:
                     condition = t.condition
                     out.append(f"      transition {t.iri} kind={t.kind.name} alps={t.alps_type.name}"
                                f" source={_iri(t.source)} target={_iri(t.target)}"
                                f" condition={condition.kind.name if condition else '-'}"
                                f" message={_iri(t.message_type)} partner={_iri(t.partner)}"
                                f" timeout={t.timeout if t.timeout is not None else '-'}")
-        for ms in _sorted(m.message_specifications):
+        for ms in m.message_specifications:
             out.append(f"  message {ms.iri}{_label(ms)}")
-        for x in _sorted(m.message_exchanges):
+        for x in m.message_exchanges:
             out.append(f"  exchange {x.iri} sender={_iri(x.sender)} receiver={_iri(x.receiver)}"
                        f" message={_iri(x.message_type)}")
     return out
@@ -242,10 +242,6 @@ def _local(name: str) -> str:
     return name[max(name.rfind("#"), name.rfind("/")) + 1:]
 
 
-def _sorted(elements: Iterable) -> list:
-    return sorted(elements, key=lambda e: e.iri)
-
-
 def _label(e: PassElement) -> str:
     return f' "{_one_line(e.label)}"' if e.label is not None else ""
 
@@ -255,7 +251,7 @@ def _iri(e) -> str:
 
 
 def _iris(elements: Iterable) -> str:
-    return "[" + ",".join(sorted(e.iri for e in elements)) + "]"
+    return "[" + ",".join(e.iri for e in elements) + "]"
 
 
 def _num(n: int | None) -> str:

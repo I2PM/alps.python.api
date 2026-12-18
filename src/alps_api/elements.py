@@ -2,7 +2,7 @@
 
 An element object is a thin view on the document's graph: every property reads the graph, so changes are visible at
 once through all views. Reads go through the inferred graph, so links can be read from both ends and types respect
-the class hierarchy. Lists are new lists, sorted by IRI; values that may be missing are ``None``.
+the class hierarchy. Lists are new lists, sorted by IRI (see by_iri); values that may be missing are ``None``.
 
 The kinds (enums) tell variants of an element apart without a class per ontology class: a subject is fully
 specified, an interface, a guard extension, ...; the same holds for behaviors, states, transitions, conditions and
@@ -22,6 +22,7 @@ from .vocab import Alps, StandardPass
 
 if TYPE_CHECKING:
     from .document import PassDocument
+    from .snapshot import ElementSnapshot
 
 E = TypeVar("E", bound="PassElement")
 
@@ -312,7 +313,7 @@ class PassElement:
 
     def _objects(self, prop: URIRef, kind: type[E]) -> list[E]:
         views = (self._doc._view(o) for o in self._graph().objects(self._node, prop) if isinstance(o, URIRef))
-        return sorted({v for v in views if isinstance(v, kind)}, key=lambda v: v.iri)
+        return sorted({v for v in views if isinstance(v, kind)}, key=by_iri)
 
     def _object(self, prop: URIRef, kind: type[E]) -> E | None:
         found = self._objects(prop, kind)
@@ -320,11 +321,11 @@ class PassElement:
 
     def _subjects_with(self, prop: URIRef, kind: type[E]) -> list[E]:
         views = (self._doc._view(s) for s in self._graph().subjects(prop, self._node) if isinstance(s, URIRef))
-        return sorted({v for v in views if isinstance(v, kind)}, key=lambda v: v.iri)
+        return sorted({v for v in views if isinstance(v, kind)}, key=by_iri)
 
     @staticmethod
     def _union(*lists: list[E]) -> list[E]:
-        return sorted({e for lst in lists for e in lst}, key=lambda v: v.iri)
+        return sorted({e for lst in lists for e in lst}, key=by_iri)
 
     def _string(self, prop: URIRef) -> str | None:
         values = sorted(str(o) for o in self._graph().objects(self._node, prop) if isinstance(o, Literal))
@@ -434,7 +435,7 @@ class ProcessModel(InteractionContainer):
                     todo.append(part)
                     if isinstance(part, kind):
                         result.append(part)
-        return sorted(result, key=lambda v: v.iri)
+        return sorted(result, key=by_iri)
 
     @property
     def layers(self) -> list[ModelLayer]:
@@ -1044,6 +1045,12 @@ class MessageExchange(PassElement):
 def utf16_key(text: str) -> bytes:
     """A sort key that orders strings by UTF-16 code units, as Java's String.compareTo does."""
     return text.encode("utf-16-be", "surrogatepass")
+
+
+def by_iri(element: PassElement | ElementSnapshot) -> bytes:
+    """The sort key of every list of elements, views and snapshots alike: the IRI in UTF-16 code units, as in Java.
+    Python's own string order compares code points, which differs for characters above U+FFFF."""
+    return utf16_key(element.iri)
 
 
 def choose_label(labels_by_tag: dict[str, str]) -> str | None:

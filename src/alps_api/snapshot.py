@@ -19,6 +19,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, TypeVar
 
 from .elements import (
+    by_iri,
     choose_label,
     AlpsTransitionType,
     BehaviorKind,
@@ -572,7 +573,7 @@ def _same(a: SubjectSnapshot, b: SubjectSnapshot) -> bool:
 
 
 def _sorted(snaps: dict[str, S]) -> tuple[S, ...]:
-    return tuple(sorted(snaps.values(), key=lambda s: s.iri))
+    return tuple(sorted(snaps.values(), key=by_iri))
 
 
 class _Builder:
@@ -655,7 +656,7 @@ class _Builder:
     @staticmethod
     def all(views: list[PassElement], snaps: dict[str, S]) -> tuple[S, ...]:
         found = {snaps[v.iri] for v in views if v.iri in snaps}
-        return tuple(sorted(found, key=lambda s: s.iri))
+        return tuple(sorted(found, key=by_iri))
 
     @staticmethod
     def one(view: PassElement | None, snaps: dict[str, S]) -> S | None:
