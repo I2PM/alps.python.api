@@ -15,6 +15,7 @@ from alps_api import (
     ModelLayer,
     PassDocument,
     PassElement,
+    RdfFormat,
     StateKind,
     SubjectBehavior,
     SubjectKind,
@@ -51,6 +52,12 @@ def model_files(model: Path) -> dict[str, str]:
                                 for i in doc.validate()),
         "snapshot.txt": _text(line for m in models for line in snapshot(m)),
     }
+    # the canonical form and its hash, or "refused" without a canonical form (blank nodes that are not trees)
+    try:
+        files["content-hash.txt"] = doc.content_hash() + "\n"
+        files["canonical.ttl"] = canonical(doc)
+    except ValueError:
+        files["content-hash.txt"] = "refused\n"
     for m in models:
         folder = "sisi" if len(models) == 1 else "sisi-" + re.sub(r"[^A-Za-z0-9_-]", "_", _local(m.id or m.iri))
         result = sisi_run(m)
@@ -61,6 +68,11 @@ def model_files(model: Path) -> dict[str, str]:
         # validation.txt above validated the unchanged document already: the model check reuses that result
         files[f"{folder}/model-check-validated.json"] = model_check(m, ModelCheckOptions().with_validation()).to_json()
     return files
+
+
+def canonical(doc: PassDocument) -> str:
+    """The document in canonical Turtle, exactly as the library writes it."""
+    return doc.serialize(RdfFormat.CANONICAL_TURTLE).decode("utf-8")
 
 
 def reading(doc: PassDocument) -> list[str]:

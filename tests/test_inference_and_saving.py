@@ -137,3 +137,15 @@ def test_literal_property_names_model_is_refused_as_rdf_xml() -> None:
     doc = PassDocument.load(model / "literal-property-names.ttl")
     with pytest.raises(ValueError, match="Could not write the document as RDF_XML"):
         doc.serialize(RdfFormat.RDF_XML)
+
+
+def test_rdf_xml_refuses_characters_xml_does_not_allow(tmp_path: Path) -> None:
+    doc = PassDocument.loads('<http://example.org/m#S> <http://example.org/m#p> "control \\u0001 tab\\t" .\n',
+                             RdfFormat.N_TRIPLES, "http://example.org/m")
+    with pytest.raises(ValueError, match="Could not write the document as RDF_XML: cannot encode"):
+        doc.save(tmp_path / "m.owl")
+    assert not (tmp_path / "m.owl").exists()
+    doc.save(tmp_path / "m.ttl")  # other formats still write it
+    fine = PassDocument.loads('<http://example.org/m#S> <http://example.org/m#p> "tab\\t line\\n return\\r" .\n',
+                              RdfFormat.N_TRIPLES, "http://example.org/m")
+    fine.save(tmp_path / "fine.owl")

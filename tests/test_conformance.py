@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
-from conformance import model_files, run_scenario
+from conformance import canonical, model_files, run_scenario
 from rdflib import Graph
 from rdflib.compare import graph_diff, isomorphic, to_isomorphic
 
@@ -34,7 +34,12 @@ def test_model(model: str) -> None:
     actual = model_files(SUITE / "models" / model)
     assert sorted(actual) == sorted(expected), "the same files"
     for name, text in expected.items():
+        if name == "canonical.ttl":
+            continue
         assert actual[name] == text, f"{model}: {name}"
+    if "canonical.ttl" in expected:
+        written = actual["canonical.ttl"].encode("utf-8")
+        assert written == _canonical_bytes(expected_dir / "canonical.ttl"), f"{model}: canonical.ttl"
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS)
@@ -47,3 +52,11 @@ def test_scenario(scenario: str) -> None:
             _, only_here, only_expected = graph_diff(to_isomorphic(actual), to_isomorphic(expected))
             lines = [f"not expected: {t}" for t in sorted(only_here)] + [f"missing: {t}" for t in sorted(only_expected)]
             pytest.fail(f"{scenario}.{suffix}:\n" + "\n".join(lines[:30]))
+    expected_canonical = _canonical_bytes(SUITE / "expected" / "scenarios" / f"{scenario}.canonical.ttl")
+    assert canonical(doc).encode("utf-8") == expected_canonical, f"{scenario}.canonical.ttl"
+
+
+def _canonical_bytes(path: Path) -> bytes:
+    """An expected canonical form, byte for byte; only line ends are normalized, for a checkout with CRLF (the
+    form itself has no carriage return: one in a literal is written \\r)."""
+    return path.read_bytes().replace(b"\r\n", b"\n")

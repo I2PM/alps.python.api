@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- New: `RdfFormat.CANONICAL_TURTLE`, a Turtle form for git that every PASS library writes byte for byte the same:
+  one statement per line, sorted, fixed prefixes, blank node names computed from their content (alps.conformance
+  FORMAT.md, `canonical.ttl`). Reading it is reading Turtle; no file extension selects it:
+  `doc.save(path, RdfFormat.CANONICAL_TURTLE)`. A document whose blank nodes do not form trees, or with a language
+  tag that Turtle cannot write (such as `en_US` from RDF/XML), cannot be written in this form (`ValueError`); other
+  formats still work.
+- Saving as RDF/XML is refused, as by Jena, if an IRI or literal holds a character XML 1.0 does not allow
+  (U+0000–U+0008, U+000B, U+000C, U+000E–U+001F, U+FFFE, U+FFFF); such files are not well-formed XML.
+  The other formats still write them.
+- New: `doc.content_hash()`, the lowercase hexadecimal SHA-256 of the canonical form with links in both directions:
+  the same for equal documents in every library and file format.
+- New: a command line, `alps convert IN OUT [--format F] [--links-as-stated]` and `alps hash FILE...` (also
+  `python -m alps_api ...`), with the same commands, usage text and exit codes as alps.java.api's.
 - Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were
   sorted by code points, which differs only for IRIs with characters above U+FFFF. `element_by_id` picks the same
   element as Java when several share an ID.

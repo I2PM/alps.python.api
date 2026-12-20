@@ -18,6 +18,10 @@ class RdfFormat(Enum):
     """N-Triples (.nt)."""
     JSON_LD = "json-ld"
     """JSON-LD (.jsonld, .json); Protégé can also write it into .owl files."""
+    CANONICAL_TURTLE = "canonical-turtle"
+    """Turtle in the canonical form shared by all PASS libraries: one statement per line, sorted, with fixed
+    prefixes, so that every library writes the same text for the same model and git can diff and merge it line by
+    line. Reading it is reading Turtle. No file extension selects it; name it when saving."""
 
     @staticmethod
     def from_file_name(path: str | Path) -> RdfFormat | None:

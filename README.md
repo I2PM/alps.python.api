@@ -94,8 +94,45 @@ and rules are those of the Java library: what one reads from a model, the other 
   directly, for programs that read a model many times, such as a workflow engine or a simulator. Walking all
   transitions of a model takes microseconds instead of milliseconds. `snap.matching_receives(send)` finds where a
   sent message can be received.
+- A canonical Turtle form for git and a content hash, the same in every PASS library, and a command line to convert
+  and hash models (see below).
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
 - Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
+
+## Canonical form, content hash and command line
+
+`RdfFormat.CANONICAL_TURTLE` is Turtle written the same way, byte for byte, by every PASS library (Java, Python,
+TypeScript, C#, Rust): one statement per line, sorted, with fixed prefixes and blank node names computed from their
+content. It is made for git: a change to a model is a change of single lines, and merges rarely conflict for no
+reason. Reading it is reading Turtle; no file extension selects it, so name it when saving.
+`doc.content_hash()` is the lowercase hexadecimal SHA-256 of that form (links in both directions): equal documents
+have equal hashes, whatever file format and statement order they were loaded from, and any change of a statement
+changes it.
+
+```python
+doc.save("model.ttl", RdfFormat.CANONICAL_TURTLE)
+print(doc.content_hash())
+```
+
+The canonical form needs the blank nodes to form trees (each one the object of at most one statement, none reaching
+itself), as OWL restrictions and lists do, and language tags that Turtle can write (`[a-zA-Z]+(-[a-zA-Z0-9]+)*`;
+RDF/XML may hold others, such as `en_US`); for other documents `content_hash()` and saving in this form raise
+`ValueError`. The rules are in the conformance suite's FORMAT.md (`canonical.ttl`).
+
+On the command line (`alps ...` or `python -m alps_api ...`):
+
+```text
+convert IN OUT [--format F] [--links-as-stated]
+    Converts a PASS model. F is rdfxml, turtle, canonical, ntriples or jsonld; without --format the
+    format comes from OUT's extension (.owl .rdf .xml .ttl .nt .jsonld .json). OUT "-" writes to the
+    console (then --format is needed). canonical is the Turtle form for git, the same in all PASS
+    libraries.
+hash FILE...
+    Prints each file's content hash (SHA-256 of its canonical form) and its name.
+```
+
+The exit code is 0 on success, 1 if a file could not be read or written (with `Error: ...` on stderr), and 2 for
+wrong arguments.
 
 ## SiSi: model check and simulation
 
@@ -177,8 +214,8 @@ they are.
 
 The libraries share a conformance suite, [alps.conformance](https://github.com/I2PM/alps.conformance): test models,
 editing scenarios, and the results the reference (alps.java.api with alps-sisi) gives for them, namely how each
-model reads, its load issues, validation findings, snapshot, SiSi tables and model check JSON, and the statements
-each scenario saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the
+model reads, its load issues, validation findings, snapshot, SiSi tables and model check JSON, its canonical form
+and content hash, and the statements each scenario saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the
 environment variable `ALPS_CONFORMANCE` or next to this project (`../alps.conformance`), and skips without it.
 
 To compare any folder of models with the reference, for example real models that are not part of the suite:
@@ -202,8 +239,9 @@ Known differences, where Python cannot do what Java does:
 - `TransitionSnapshot.timeout_duration` is a `timedelta`, which holds at most 999,999,999 days. For a longer timeout
   (which Java's `Duration` still holds) it gives `None`, as it does where Java's `Duration.parse` fails as well; the
   timeout itself stays readable as written (`timeout`).
-- Saving as RDF/XML refuses what Jena's writer refuses: properties that do not end in an XML name, and namespaces
-  that are not valid URNs or HTTP IRIs. Jena checks more IRI rules there (jena-iri3986); Python checks these.
+- Saving as RDF/XML refuses what Jena's writer refuses: properties that do not end in an XML name, namespaces
+  that are not valid URNs or HTTP IRIs, and IRIs or literals with characters XML 1.0 does not allow (U+0000–U+0008,
+  U+000B, U+000C, U+000E–U+001F, U+FFFE, U+FFFF). Jena checks more IRI rules there (jena-iri3986); Python checks these.
 - `PassDocument.revision` counts the changes made through the element views. rdflib reports no changes, so a direct
   change of `doc.raw_graph` is noticed only if it changes the number of statements; Java counts every change.
 

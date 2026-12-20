@@ -19,7 +19,7 @@ from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 from rdflib.namespace import NamespaceManager
 from rdflib.term import Node
 
-from . import _inference, _iri_split
+from . import _canonical, _inference, _iri_split
 from ._iri_repair import decode, scan_rdf_xml
 from ._jsonld_repair import scan_json_ld
 from ._lang_tags import format_tag, json_ld_keeps, split_direction
@@ -114,6 +114,8 @@ class PassDocument:
     @classmethod
     def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
                on_issue: Callable[[LoadIssue], None] | None, source: str) -> PassDocument:
+        if fmt is RdfFormat.CANONICAL_TURTLE:
+            fmt = RdfFormat.TURTLE  # reading the canonical form is reading Turtle
         issues: list[LoadIssue] = []
         graph = Graph()
         repair = iri_handling is IriHandling.REPAIR
@@ -372,8 +374,9 @@ class PassDocument:
     def save(self, path: str | Path, fmt: RdfFormat | None = None, *, links: Links = Links.BOTH_DIRECTIONS) -> None:
         """Saves the document. The format defaults to the one the file name suggests.
 
-        By default links are written in both directions (see ``Links``); ``Links.AS_STATED`` writes exactly the
-        document's statements.
+        No file extension selects ``RdfFormat.CANONICAL_TURTLE``; name it to save in the canonical form. By default
+        links are written in both directions (see ``Links``); ``Links.AS_STATED`` writes exactly the document's
+        statements.
         """
         path = Path(path)
         fmt = fmt or RdfFormat.from_file_name(path)
@@ -391,11 +394,18 @@ class PassDocument:
     def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:
         """The document in the given format. Raises ValueError where it cannot be written in that format, as Java
         does: in RDF/XML every property must end in an XML name (split as Jena does), such as ``#count``; a property
-        such as ``http://example.org/props/9`` cannot be written there (nor read back)."""
+        such as ``http://example.org/props/9`` cannot be written there (nor read back). In
+        ``RdfFormat.CANONICAL_TURTLE`` the blank nodes must form trees (see ``content_hash``)."""
         graph = self._raw
         if links is Links.BOTH_DIRECTIONS:
             graph = _inference.with_inverse_links(self._raw, self._current_hierarchy())
+        if fmt is RdfFormat.CANONICAL_TURTLE:
+            try:
+                return self._canonical_turtle(graph).encode("utf-8")
+            except ValueError as e:
+                raise ValueError(f"Could not write the document as {fmt.name}: {e}") from e
         if fmt is RdfFormat.RDF_XML:
+            _require_xml_characters(graph)
             for p in sorted({str(p) for p in graph.predicates() if isinstance(p, URIRef)}):
                 namespace, local = _iri_split.split(p)
                 if not _writable_namespace(namespace):
@@ -413,6 +423,21 @@ class PassDocument:
             raise ValueError(f"Could not write the document as {fmt.name}: {e}") from e
         finally:
             graph.namespace_manager = names
+
+    def content_hash(self) -> str:
+        """The content hash: the lowercase hexadecimal SHA-256 of the document in ``RdfFormat.CANONICAL_TURTLE``
+        with links in both directions (the default of ``save``). Equal documents have equal hashes, in every PASS
+        library, whatever file format and statement order they were loaded from; any change of a statement changes
+        it.
+
+        Raises ValueError if the document's blank nodes do not form trees: a blank node is the object of several
+        statements, or can reach itself.
+        """
+        graph = _inference.with_inverse_links(self._raw, self._current_hierarchy())
+        return _canonical.sha256(self._canonical_turtle(graph))
+
+    def _canonical_turtle(self, graph: Graph) -> str:
+        return _canonical.write(graph, [m.iri for m in self.process_models])
 
     # ---------------------------------------------------------------- internals for the views
 
@@ -558,6 +583,24 @@ def _languages_as_jena(graph: Graph, json_ld: bool) -> None:
         graph.remove(triple)
         if replacement is not None:
             graph.add((triple[0], triple[1], replacement))
+
+
+# the characters XML 1.0 does not allow, except surrogates (tab, line feed and carriage return are allowed)
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def _require_xml_characters(graph: Graph) -> None:
+    """Refuses, as Jena does, to write RDF/XML with an IRI or literal holding a character XML 1.0 does not allow."""
+    for triple in graph:
+        for node in triple:
+            texts = [str(node)]
+            if isinstance(node, Literal) and node.datatype is not None:
+                texts.append(str(node.datatype))
+            for text in texts:
+                found = _NOT_XML.search(text)
+                if found is not None:
+                    raise ValueError(f"Could not write the document as RDF_XML: cannot encode (char) "
+                                     f"U+{ord(found.group()):04X} in context XML")
 
 
 class _JenaQnames(NamespaceManager):
