@@ -5,8 +5,11 @@
     convert IN OUT [--format F] [--links-as-stated]   converts a model; F: rdfxml, turtle, canonical, ntriples, jsonld
                                                       (default: from OUT's extension); OUT "-" writes to the console
     hash FILE...                                      prints each file's content hash and name
+    merge BASE OURS THEIRS [--output OUT] [--path P] [--format F]
+                                                      three-way merge; writes OURS (or OUT), conflicts on stderr
 
-The exit code is 0 on success, 1 if a file could not be read or written, and 2 for wrong arguments.
+The exit code is 0 on success, 1 if a file could not be read or written (or, for merge, on conflicts), and 2 for
+wrong arguments. Lines end with a line feed on every system, as in the other PASS libraries' command lines.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from typing import TextIO
 
 from .document import PassDocument
 from .issues import Links, RdfFormat
+from .merge import PassMerge
 
 USAGE = """\
 Usage:
@@ -28,6 +32,13 @@ Usage:
       libraries.
   hash FILE...
       Prints each file's content hash (SHA-256 of its canonical form) and its name.
+  merge BASE OURS THEIRS [--output OUT] [--path P] [--format F]
+      Merges OURS and THEIRS, two edits of BASE, and writes the result to OURS (or OUT). P is the
+      file's real name, to tell the formats of files without extension (git's merge driver:
+      merge %O %A %B --path %P). The result is written as F, else in the format of P's, OUT's or
+      OURS's extension, where .ttl means canonical Turtle. An empty file is a model without statements.
+      Conflicts are listed on stderr and, in Turtle, as comments at the top of the file.
+      Exit code 0: merged without conflicts; 1: conflicts (the result is still written) or an error.
 """
 
 _FORMATS = {
@@ -64,6 +75,8 @@ def run(args: list[str], out: TextIO, err: TextIO) -> int:
             return _convert(args, out)
         if args[0] == "hash":
             return _hash(args, out)
+        if args[0] == "merge":
+            return _merge(args, err)
         raise _WrongArguments(f"unknown command: {args[0]}")
     except _WrongArguments as e:
         _write(err, f"Error: {e}\n{USAGE}")
@@ -117,6 +130,67 @@ def _hash(args: list[str], out: TextIO) -> int:
     for name in args[1:]:
         _write(out, f"{PassDocument.load(name).content_hash()}  {name}\n")
     return 0
+
+
+def _merge(args: list[str], err: TextIO) -> int:
+    files: list[str] = []
+    output: str | None = None
+    path: str | None = None
+    fmt: RdfFormat | None = None
+    i = 1
+    while i < len(args):
+        arg = args[i]
+        if arg in ("--output", "--path", "--format"):
+            i += 1
+            if i == len(args):
+                raise _WrongArguments(f"{arg} needs a value")
+            if arg == "--output":
+                output = args[i]
+            elif arg == "--path":
+                path = args[i]
+            else:
+                fmt = _FORMATS.get(args[i].lower())
+                if fmt is None:
+                    raise _WrongArguments(f"unknown format: {args[i]}")
+        elif arg.startswith("--"):
+            raise _WrongArguments(f"unknown option: {arg}")
+        else:
+            files.append(arg)
+        i += 1
+    if len(files) != 3:
+        raise _WrongArguments("merge needs BASE, OURS and THEIRS")
+    base, ours, theirs = (_load_for_merge(f, path) for f in files)
+    result = PassMerge.three_way(base, ours, theirs)
+
+    target = Path(output if output is not None else files[1])
+    if fmt is None:
+        for name in (path, output, files[1]):
+            by_name = RdfFormat.from_file_name(name) if name is not None else None
+            if by_name is not None:
+                fmt = RdfFormat.CANONICAL_TURTLE if by_name is RdfFormat.TURTLE else by_name
+                break
+        if fmt is None:
+            raise _WrongArguments("cannot tell the output format; use --format or --path")
+    data = b""
+    if fmt in (RdfFormat.CANONICAL_TURTLE, RdfFormat.TURTLE):
+        data = "".join(f"# merge conflict: {c.text}\n" for c in result.conflicts).encode("utf-8")
+    target.write_bytes(data + result.merged.serialize(fmt))
+    for c in result.conflicts:
+        _write(err, f"Conflict: {c.text}\n")
+    return 0 if result.clean else 1
+
+
+def _load_for_merge(file: str, path: str | None) -> PassDocument:
+    """Loads a merge input; an empty file is an empty document, a file without extension takes P's format."""
+    p = Path(file)
+    if p.stat().st_size == 0:
+        return PassDocument.loads(b"", RdfFormat.N_TRIPLES, p.absolute().as_uri())  # without any statement
+    if RdfFormat.from_file_name(p) is not None or path is None:
+        return PassDocument.load(p)
+    fmt = RdfFormat.from_file_name(path)
+    if fmt is None:
+        raise ValueError(f"Cannot tell the RDF format from the name {path}")
+    return PassDocument.loads(p.read_bytes(), fmt, Path(path).absolute().as_uri())
 
 
 def _write(stream: TextIO, text: str | bytes) -> None:

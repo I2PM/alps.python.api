@@ -15,6 +15,8 @@
   the same for equal documents in every library and file format.
 - New: a command line, `alps convert IN OUT [--format F] [--links-as-stated]` and `alps hash FILE...` (also
   `python -m alps_api ...`), with the same commands, usage text and exit codes as alps.java.api's.
+- New: `PassMerge.three_way(base, ours, theirs)`, a three-way merge of PASS models with conflicts (`VALUE`,
+  `DELETED`, `INVALID`), and the command `merge`, usable as git's merge driver (see the README).
 - Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were
   sorted by code points, which differs only for IRIs with characters above U+FFFF. `element_by_id` picks the same
   element as Java when several share an ID.

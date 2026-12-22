@@ -436,6 +436,11 @@ class PassDocument:
         graph = _inference.with_inverse_links(self._raw, self._current_hierarchy())
         return _canonical.sha256(self._canonical_turtle(graph))
 
+    def _canonical_terms(self) -> list[tuple[str, str, str]]:
+        """The statements of the canonical form (the default save statements) as canonical terms; used by the merge.
+        Raises ValueError if the canonical form refuses the document."""
+        return _canonical.terms(_inference.with_inverse_links(self._raw, self._current_hierarchy()))
+
     def _canonical_turtle(self, graph: Graph) -> str:
         return _canonical.write(graph, [m.iri for m in self.process_models])
 

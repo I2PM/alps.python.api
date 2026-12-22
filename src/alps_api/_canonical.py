@@ -66,6 +66,19 @@ def write(graph: Graph, process_model_iris: Iterable[str]) -> str:
     return "".join(out)
 
 
+def terms(graph: Graph) -> list[tuple[str, str, str]]:
+    """The statements of ``graph`` as their canonical terms (subject, predicate, object: full IRIs, canonical blank
+    node names), as in the sort key; with the same refusals as ``write``."""
+    statements: list[Triple] = list(graph)
+    names = _blank_node_names(statements)
+    return [(_term(s, names), _iri(str(p)), _term(o, names)) for s, p, o in statements]
+
+
+def iri_term(iri: str) -> str:
+    """The full term of an IRI, as in the sort key."""
+    return _iri(iri)
+
+
 def sha256(text: str) -> str:
     """The lowercase hexadecimal SHA-256 of the UTF-8 bytes of ``text``."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

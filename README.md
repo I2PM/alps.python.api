@@ -129,10 +129,55 @@ convert IN OUT [--format F] [--links-as-stated]
     libraries.
 hash FILE...
     Prints each file's content hash (SHA-256 of its canonical form) and its name.
+merge BASE OURS THEIRS [--output OUT] [--path P] [--format F]
+    Merges OURS and THEIRS, two edits of BASE, and writes the result to OURS (or OUT). P is the
+    file's real name, to tell the formats of files without extension (git's merge driver:
+    merge %O %A %B --path %P). The result is written as F, else in the format of P's, OUT's or
+    OURS's extension, where .ttl means canonical Turtle. An empty file is a model without statements.
+    Conflicts are listed on stderr and, in Turtle, as comments at the top of the file.
+    Exit code 0: merged without conflicts; 1: conflicts (the result is still written) or an error.
 ```
 
-The exit code is 0 on success, 1 if a file could not be read or written (with `Error: ...` on stderr), and 2 for
-wrong arguments.
+The exit code is 0 on success, 1 if a file could not be read or written (with `Error: ...` on stderr) or a merge
+has conflicts, and 2 for wrong arguments.
+
+### Merging models, and git
+
+`PassMerge.three_way(base, ours, theirs)` combines two edits of one model: what either side added or removed is
+added or removed, compared statement by statement (the direction of a link, the file format and the statement order
+do not matter). Where the edits collide, it reports conflicts:
+
+- `VALUE`: both sides changed a value that can only have one, differently (a label in one language, a transition's
+  target, a behavior's initial state, a duration, ...);
+- `DELETED`: one side deleted an element the other side changed;
+- `INVALID`: the merged model has a validation error neither side had.
+
+```python
+from alps_api import PassMerge, RdfFormat
+
+r = PassMerge.three_way(base, ours, theirs)
+for conflict in r.conflicts:          # VALUE <...#Customer> <...#hasModelComponentLabel> @en | base: ... | ours: ...
+    print(conflict.kind.name, conflict.text)
+r.merged.save("model.ttl", RdfFormat.CANONICAL_TURTLE)
+```
+
+The `merge` command makes this git's merge driver for PASS models. Keep the models in canonical Turtle (`.ttl`) and
+tell git about the driver:
+
+```sh
+# .gitattributes in the repository
+*.ttl text eol=lf merge=pass
+
+# once per clone (or in ~/.gitconfig)
+git config merge.pass.name "PASS model merge"
+git config merge.pass.driver "alps merge %O %A %B --path %P"     # or: python -m alps_api merge ...
+```
+
+`git merge` and `git pull` then merge models statement by statement. With conflicts, git marks the file as
+conflicted; the file holds the merged model with both values and lists the conflicts in comments at the top. Fix it in
+any tool, save, and `git add` it. Merge buttons on GitHub or GitLab do not run merge drivers: merge such branches
+locally. The rules are specified in alps.conformance's
+[FORMAT.md](https://github.com/I2PM/alps.conformance/blob/main/FORMAT.md), the same in every PASS library.
 
 ## SiSi: model check and simulation
 
@@ -215,7 +260,7 @@ they are.
 The libraries share a conformance suite, [alps.conformance](https://github.com/I2PM/alps.conformance): test models,
 editing scenarios, and the results the reference (alps.java.api with alps-sisi) gives for them, namely how each
 model reads, its load issues, validation findings, snapshot, SiSi tables and model check JSON, its canonical form
-and content hash, and the statements each scenario saves. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the
+and content hash, the statements each scenario saves, and the result and conflicts of each three-way merge. `tests/test_conformance.py` checks Python against all of it. It finds the suite through the
 environment variable `ALPS_CONFORMANCE` or next to this project (`../alps.conformance`), and skips without it.
 
 To compare any folder of models with the reference, for example real models that are not part of the suite:

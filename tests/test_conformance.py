@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 import pytest
-from conformance import canonical, model_files, run_scenario
+from conformance import canonical, merge_files, model_files, run_scenario
 from rdflib import Graph
 from rdflib.compare import graph_diff, isomorphic, to_isomorphic
 
@@ -24,6 +24,8 @@ pytestmark = pytest.mark.skipif(SUITE is None, reason="conformance suite not fou
 MODELS = sorted(p.relative_to(SUITE / "models").as_posix() for p in (SUITE / "models").rglob("*") if p.is_file()) \
     if SUITE else []
 SCENARIOS = sorted(p.stem for p in (SUITE / "scenarios").glob("*.json")) if SUITE else []
+MERGES = sorted(p.name for p in (SUITE / "merges").iterdir() if p.is_dir()) if SUITE and (SUITE / "merges").is_dir() \
+    else []
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -54,6 +56,19 @@ def test_scenario(scenario: str) -> None:
             pytest.fail(f"{scenario}.{suffix}:\n" + "\n".join(lines[:30]))
     expected_canonical = _canonical_bytes(SUITE / "expected" / "scenarios" / f"{scenario}.canonical.ttl")
     assert canonical(doc).encode("utf-8") == expected_canonical, f"{scenario}.canonical.ttl"
+
+
+@pytest.mark.parametrize("case", MERGES)
+def test_merge(case: str) -> None:
+    expected_dir = SUITE / "expected" / "merges" / case
+    actual = merge_files(SUITE / "merges" / case)
+    expected_names = sorted(p.name for p in expected_dir.iterdir() if p.is_file())
+    assert sorted(actual) == expected_names, "the same files"
+    assert actual["conflicts.txt"] == (expected_dir / "conflicts.txt").read_text(encoding="utf-8"), \
+        f"{case}: conflicts.txt"
+    if "merged.ttl" in actual:
+        assert actual["merged.ttl"].encode("utf-8") == _canonical_bytes(expected_dir / "merged.ttl"), \
+            f"{case}: merged.ttl"
 
 
 def _canonical_bytes(path: Path) -> bytes:

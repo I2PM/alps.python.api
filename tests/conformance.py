@@ -15,6 +15,7 @@ from alps_api import (
     ModelLayer,
     PassDocument,
     PassElement,
+    PassMerge,
     RdfFormat,
     StateKind,
     SubjectBehavior,
@@ -132,6 +133,25 @@ def snapshot(model) -> list[str]:
                 if t.is_receive:
                     out.append(f"        sends={_iris(snap.matching_sends(t))}")
     return out
+
+
+# ---------------------------------------------------------------- merges
+
+def merge_files(case: Path) -> dict[str, str]:
+    """The suite's files for one merge case: merged.ttl and conflicts.txt, or conflicts.txt "refused"."""
+    try:
+        result = PassMerge.three_way(merge_input(case, "base"), merge_input(case, "ours"), merge_input(case, "theirs"))
+    except ValueError:
+        return {"conflicts.txt": "refused\n"}
+    return {"merged.ttl": canonical(result.merged), "conflicts.txt": _text(c.text for c in result.conflicts)}
+
+
+def merge_input(case: Path, name: str) -> PassDocument:
+    """base.*, ours.* or theirs.* of a merge case; an empty file is an empty document, without any statement."""
+    file = next(f for f in sorted(case.iterdir()) if f.name.startswith(name + "."))
+    if file.stat().st_size == 0:
+        return PassDocument.loads(b"", RdfFormat.N_TRIPLES, file.resolve().as_uri())
+    return PassDocument.load(file)
 
 
 # ---------------------------------------------------------------- editing scenarios

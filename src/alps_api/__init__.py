@@ -34,6 +34,7 @@ from .issues import (
     RdfFormat,
     UnreadableDocumentError,
 )
+from .merge import PassMerge
 from .snapshot import (
     ElementSnapshot,
     MessageExchangeSnapshot,
@@ -50,7 +51,7 @@ from .vocab import Alps, StandardPass
 __version__ = "1.1.1"
 
 __all__ = [
-    "PassDocument", "PassElement", "InteractionContainer", "ProcessModel", "ModelLayer", "Subject",
+    "PassDocument", "PassMerge", "PassElement", "InteractionContainer", "ProcessModel", "ModelLayer", "Subject",
     "SubjectBehavior", "State", "Transition", "TransitionCondition", "MessageSpecification", "MessageExchange",
     "SubjectKind", "BehaviorKind", "StateKind", "TransitionKind", "AlpsTransitionType", "ConditionKind", "LayerKind",
     "RdfFormat", "IriHandling", "Links", "LoadIssue", "LoadIssueKind", "InvalidIriError", "UnreadableDocumentError", "StandardPass", "Alps",
