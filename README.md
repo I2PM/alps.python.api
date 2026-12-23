@@ -141,6 +141,39 @@ merge BASE OURS THEIRS [--output OUT] [--path P] [--format F]
 The exit code is 0 on success, 1 if a file could not be read or written (with `Error: ...` on stderr) or a merge
 has conflicts, and 2 for wrong arguments.
 
+### Files, and other places
+
+`PassDocument.open` opens a model from the place where it is stored, and `save()` writes it back there:
+
+```python
+doc = PassDocument.open("order.ttl")     # a file path or file: URI, e.g. from a configuration file
+# ... edit ...
+doc.save()
+```
+
+`save()` never overwrites the work of others. If the stored model has changed since it was opened, it writes nothing
+and raises a `ConcurrentChangeError`; `merge_with_stored()` then combines both versions (see
+[below](#merging-models-and-git)):
+
+```python
+from alps_api import ConcurrentChangeError
+
+try:
+    doc.save()
+except ConcurrentChangeError:
+    r = doc.merge_with_stored()          # my changes + what is stored now
+    if r.clean:
+        r.merged.save()                  # otherwise look at r.conflicts first
+```
+
+Without changes (`has_unsaved_changes`), `save()` leaves the file alone. `.ttl` files are written in canonical Turtle,
+the form made for git; `FileLocation(path, fmt)` names the format, whatever the extension. `doc.save_as(path)` moves a
+document to another place, replacing what is there; `doc.save(path)` writes a copy. For files, the check and the
+writing are two steps, so a change in the very moment between them goes unnoticed.
+
+Other kinds of storage, such as a database, are added by implementing `ModelLocation`: a name, a format, and methods
+that read and write a model as bytes with a revision. The rest of the program stays the same.
+
 ### Merging models, and git
 
 `PassMerge.three_way(base, ours, theirs)` combines two edits of one model: what either side added or removed is
@@ -241,6 +274,7 @@ the drawing.
 | Module | Purpose |
 |---|---|
 | `alps_api.document` | `PassDocument`: loading, the raw and the inferred graph, element lookup, saving |
+| `alps_api.location` | `ModelLocation`, `FileLocation`: where a model is stored |
 | `alps_api.elements` | The typed views and the kinds |
 | `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
 | `alps_api.issues` | Formats, options, load issues and errors |

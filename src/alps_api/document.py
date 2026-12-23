@@ -10,7 +10,7 @@ import warnings
 import xml.parsers.expat
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar, overload
+from typing import TYPE_CHECKING, NamedTuple, TypeVar, overload
 
 import rdflib
 import rdflib.parser
@@ -29,7 +29,11 @@ from ._literal_lines import turtle_lines
 from .elements import VIEW_TYPES, PassElement, ProcessModel, by_iri
 from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
+from .location import ModelLocation, detect_format, location_of
 from .vocab import Alps, StandardPass
+
+if TYPE_CHECKING:
+    from .merge import PassMerge
 
 log = logging.getLogger("alps_api")
 
@@ -44,6 +48,24 @@ _HIERARCHY_PROPERTIES = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
 # rdflib's RDF/XML parser, noting the lines of invalid literals (_literal_lines)
 _RDF_XML_LINES = "alps-rdfxml-lines"
 rdflib.plugin.register(_RDF_XML_LINES, rdflib.parser.Parser, "alps_api._literal_lines", "RdfXmlLineParser")
+
+
+class _Origin(NamedTuple):
+    """The stored state a document started from: where, its revision, and its content as the base of a merge."""
+
+    location: ModelLocation
+    revision: str
+    content: bytes
+    format: RdfFormat
+    base_iri: str
+
+    @classmethod
+    def at(cls, location: ModelLocation, revision: str, content: bytes, fmt: RdfFormat, base_iri: str) -> _Origin:
+        if not revision:
+            # without a revision, the next save would overwrite the changes of others unnoticed
+            raise ValueError(f"The location gave no revision: {location.name}")
+        return cls(location, revision, content, fmt, base_iri)
+
 
 class PassDocument:
     """A PASS document: an RDF graph holding process models and their elements.
@@ -68,6 +90,11 @@ class PassDocument:
         self._last_validation: ValidationReport | None = None
         self._last_validation_revision = -1
         self._last_validation_options: ValidationOptions | None = None
+        self._origin: _Origin | None = None
+        # the revision that is stored at the origin; -1 if the document differs from it from the start
+        self._stored_revision = -1
+        self._stored_statements: frozenset[tuple] = frozenset()  # what is stored there, see has_unsaved_changes
+        self._iri_handling = IriHandling.REPAIR  # how it was loaded, for merge_with_stored
 
     # ---------------------------------------------------------------- creating and loading
 
@@ -97,7 +124,7 @@ class PassDocument:
         """
         path = Path(path)
         data = path.read_bytes()
-        fmt = _detect_format(path, data)
+        fmt = detect_format(path, data)
         if fmt is None:
             raise UnreadableDocumentError(f"Unknown RDF format: {path}")
         return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path))._loaded(validation)
@@ -110,6 +137,23 @@ class PassDocument:
         """Loads a document from a string or bytes in the given format."""
         raw = data.encode("utf-8") if isinstance(data, str) else data
         return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri)._loaded(validation)
+
+    @classmethod
+    def open(cls, location: str | Path | ModelLocation, *, iri_handling: IriHandling = IriHandling.REPAIR,
+             on_issue: Callable[[LoadIssue], None] | None = None,
+             validation: ValidationOptions | None = None) -> PassDocument:
+        """Opens the model stored at a location; ``save()`` writes it back there. A text is a file path or a
+        ``file:`` URI (see ``ModelLocation.of``). The other parameters are those of ``load``.
+
+        Raises FileNotFoundError if there is no model."""
+        place = location_of(location)
+        stored = place.read()
+        doc = cls._parse(stored.content, stored.format, stored.base_iri, iri_handling, on_issue,
+                         place.name)._loaded(validation)
+        doc._origin = _Origin.at(place, stored.revision, stored.content, stored.format, stored.base_iri)
+        doc._stored_revision = doc.revision
+        doc._stored_statements = doc._statements()
+        return doc
 
     @classmethod
     def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
@@ -164,7 +208,9 @@ class PassDocument:
         if issues:
             log.warning("Loaded %s with %d issue(s); first: %s", source, len(issues), issues[0].message)
         declared = sorted(str(s) for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef))
-        return cls(graph, declared[0] if declared else base_iri, issues)
+        doc = cls(graph, declared[0] if declared else base_iri, issues)
+        doc._iri_handling = iri_handling
+        return doc
 
     def _loaded(self, validation: ValidationOptions | None) -> PassDocument:
         if validation is not None:
@@ -369,27 +415,128 @@ class PassDocument:
     def validation_options(self, options: ValidationOptions) -> None:
         self._validation_options = options
 
+    # ---------------------------------------------------------------- location
+
+    @property
+    def location(self) -> ModelLocation | None:
+        """Where the document was opened or last saved with ``save_as``; None for documents that were created or
+        loaded with ``load``."""
+        return None if self._origin is None else self._origin.location
+
+    @property
+    def has_unsaved_changes(self) -> bool:
+        """Whether the document has changes that are not stored at its ``location``. True for a document without a
+        location. Changes made directly in ``raw_graph`` count too."""
+        if self._origin is None or self._stored_revision != self.revision:
+            return True
+        # revision misses statements replaced directly in raw_graph by as many others
+        if self._statements() == self._stored_statements:
+            return False
+        # now it is known: forget what was computed before the change (inferences, views, the last validation)
+        self._hierarchy = None
+        self._changed(True)
+        return True
+
+    def _statements(self) -> frozenset[tuple]:
+        """The raw statements, to compare. rdflib's literals are equal if their language tags differ in case only,
+        so the tags are compared separately."""
+        return frozenset((s, p, o, o.language if isinstance(o, Literal) else None) for s, p, o in self._raw)
+
+    def save_as(self, location: str | Path | ModelLocation) -> None:
+        """Saves the document to a location, replacing what is stored there, and makes it the document's
+        ``location``. With the document's own location it overwrites the changes of others.
+
+        A text is a file path or a ``file:`` URI (see ``ModelLocation.of``). ``.ttl`` files are written in
+        ``RdfFormat.CANONICAL_TURTLE``; ``FileLocation(path, fmt)`` names another format. Validates first if
+        ``validation_options`` say so. If saving fails, the document stays where it was."""
+        self._store(location_of(location), None)
+
+    def merge_with_stored(self) -> PassMerge.Result:
+        """Merges this document with the model stored at its ``location`` now, after ``save()`` failed with a
+        ConcurrentChangeError: ``base`` is the state that was opened or last saved, ``ours`` this document,
+        ``theirs`` the stored one (see ``PassMerge``). Neither this document nor the stored one is changed. The
+        merged document has the same location: look at the conflicts, then ``save()`` it.
+
+        Raises ValueError if the document has no location or one of the documents cannot be merged (see
+        ``PassMerge.three_way``), and FileNotFoundError if the stored model no longer exists."""
+        from .merge import PassMerge
+
+        origin = self._require_origin()
+        now = origin.location.read()
+        base = self._reload(origin.content, origin.format, origin.base_iri)
+        result = PassMerge.three_way(base, self, self._reload(now.content, now.format, now.base_iri))
+        merged = result.merged
+        merged._origin = _Origin.at(origin.location, now.revision, now.content, now.format, now.base_iri)
+        merged._validation_options = self._validation_options
+        merged._iri_handling = self._iri_handling
+        return result
+
+    def _reload(self, content: bytes, fmt: RdfFormat, base_iri: str) -> PassDocument:
+        """Reads a stored state for a merge: like the document, but without telling listeners or validating."""
+        return PassDocument.loads(content, fmt, base_iri, iri_handling=self._iri_handling)
+
+    def _store(self, location: ModelLocation, expected_revision: str | None) -> None:
+        fmt = location.format
+        content = self._content_to_save(fmt, Links.BOTH_DIRECTIONS)
+        revision, statements = self.revision, self._statements()
+        stored = location.write(content, expected_revision)
+        self._origin = _Origin.at(location, stored, content, fmt, self._base_iri)
+        self._stored_revision = revision
+        self._stored_statements = statements
+
+    def _require_origin(self) -> _Origin:
+        if self._origin is None:
+            raise ValueError("The document has no location; use save_as, or save with a path")
+        return self._origin
+
     # ---------------------------------------------------------------- saving
 
-    def save(self, path: str | Path, fmt: RdfFormat | None = None, *, links: Links = Links.BOTH_DIRECTIONS) -> None:
-        """Saves the document. The format defaults to the one the file name suggests.
+    @overload
+    def save(self) -> None: ...
 
+    @overload
+    def save(self, path: str | Path, fmt: RdfFormat | None = None, *, links: Links = ...) -> None: ...
+
+    def save(self, path: str | Path | None = None, fmt: RdfFormat | None = None, *,
+             links: Links | None = None) -> None:
+        """Without a path, saves the document back to its ``location``; with one, writes a copy to that file (the
+        document stays where it was).
+
+        ``save()`` does nothing without unsaved changes (see ``has_unsaved_changes``). It raises
+        ConcurrentChangeError if someone else changed the stored model since the document was opened or last saved;
+        nothing is written then, and ``merge_with_stored`` helps. It raises ValueError if the document has no
+        location; use ``save_as``.
+
+        ``save(path)``: the format defaults to the one the file name suggests.
         No file extension selects ``RdfFormat.CANONICAL_TURTLE``; name it to save in the canonical form. By default
         links are written in both directions (see ``Links``); ``Links.AS_STATED`` writes exactly the document's
         statements.
+
+        Both validate first if ``validation_options`` say so.
         """
+        if path is None:
+            if fmt is not None or links is not None:
+                raise ValueError("fmt and links need a path; a location has its own format")
+            origin = self._require_origin()
+            if self.has_unsaved_changes:
+                self._store(origin.location, origin.revision)
+            return
         path = Path(path)
         fmt = fmt or RdfFormat.from_file_name(path)
         if fmt is None:
             raise ValueError(f"Cannot tell the format from the file name: {path}")
+        # serialize first, so a failure leaves an existing file intact
+        path.write_bytes(self._content_to_save(fmt, Links.BOTH_DIRECTIONS if links is None else links))
+
+    def _content_to_save(self, fmt: RdfFormat, links: Links) -> bytes:
+        """The serialized document, validated first if the validation options say so."""
         options = self._validation_options
         if options.validate_on_save and options.enabled:
             report = self.validate()
             options.on_report(report)
             if options.reject_save_with_errors and not report.conforms:
                 raise ValueError(f"Not saved: validation found {len(report.errors)} error(s)\n{report}")
-        # serialize first, so a failure leaves an existing file intact
-        path.write_bytes(self.serialize(fmt, links=links))
+        return self.serialize(fmt, links=links)
 
     def serialize(self, fmt: RdfFormat, *, links: Links = Links.BOTH_DIRECTIONS) -> bytes:
         """The document in the given format. Raises ValueError where it cannot be written in that format, as Java
@@ -678,21 +825,3 @@ def _require_qualified_root(text: str, source: str) -> None:
     if root and " " not in root[0]:
         raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: the root element <{root[0]}> "
                                       "has no namespace")
-
-
-def _detect_format(path: Path, data: bytes) -> RdfFormat | None:
-    """Turtle and N-Triples by extension; otherwise the content decides ('<' RDF/XML, '[' or '{' JSON-LD), so an
-    .owl file that Protégé saved as JSON-LD is read correctly."""
-    by_name = RdfFormat.from_file_name(path)
-    if by_name in (RdfFormat.TURTLE, RdfFormat.N_TRIPLES):
-        return by_name
-    start = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
-    for b in start[:4096]:
-        if b in (0, 0xFE, 0xFF) or chr(b).isspace():
-            continue
-        if b == ord("<"):
-            return RdfFormat.RDF_XML
-        if b in (ord("["), ord("{")):
-            return RdfFormat.JSON_LD
-        break
-    return by_name

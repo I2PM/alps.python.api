@@ -15,6 +15,10 @@
   the same for equal documents in every library and file format.
 - New: a command line, `alps convert IN OUT [--format F] [--links-as-stated]` and `alps hash FILE...` (also
   `python -m alps_api ...`), with the same commands, usage text and exit codes as alps.java.api's.
+- New: `PassDocument.open(location)` opens a model from where it is stored and `doc.save()` writes it back, but never
+  over a change by someone else (`ConcurrentChangeError`); `doc.merge_with_stored()` combines both versions,
+  `doc.save_as(location)` moves the document, `doc.location` and `doc.has_unsaved_changes` tell its state.
+  `ModelLocation` stands for the place: files now (`FileLocation`), own kinds of storage by implementing it.
 - New: `PassMerge.three_way(base, ours, theirs)`, a three-way merge of PASS models with conflicts (`VALUE`,
   `DELETED`, `INVALID`), and the command `merge`, usable as git's merge driver (see the README).
 - Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were
