@@ -25,6 +25,7 @@ from .elements import (
     TransitionCondition,
     TransitionKind,
 )
+from .http_location import Credentials, HttpLocation
 from .issues import (
     InvalidIriError,
     IriHandling,
@@ -56,7 +57,7 @@ __all__ = [
     "SubjectBehavior", "State", "Transition", "TransitionCondition", "MessageSpecification", "MessageExchange",
     "SubjectKind", "BehaviorKind", "StateKind", "TransitionKind", "AlpsTransitionType", "ConditionKind", "LayerKind",
     "RdfFormat", "IriHandling", "Links", "LoadIssue", "LoadIssueKind", "InvalidIriError", "UnreadableDocumentError", "StandardPass", "Alps",
-    "ModelLocation", "FileLocation", "StoredModel", "ConcurrentChangeError",
+    "ModelLocation", "FileLocation", "HttpLocation", "Credentials", "StoredModel", "ConcurrentChangeError",
     "Check", "Severity", "ValidationIssue", "ValidationOptions", "ValidationReport",
     "ProcessSnapshot", "ElementSnapshot", "SubjectSnapshot", "SubjectBehaviorSnapshot", "StateSnapshot",
     "TransitionSnapshot", "MessageSpecificationSnapshot", "MessageExchangeSnapshot",

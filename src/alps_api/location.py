@@ -1,8 +1,8 @@
 """Where a model is stored: the place ``PassDocument.open`` reads it from and ``PassDocument.save`` writes it back to.
 
 A program that uses locations does not depend on the kind of storage; ``ModelLocation.of`` chooses it from a text, for
-example from a configuration file. The library brings files (``FileLocation``). Other storages (a database, a web
-service) are added by implementing ``ModelLocation``.
+example from a configuration file. The library brings files (``FileLocation``) and models on a
+server (``HttpLocation``). Other storages, such as a database, are added by implementing ``ModelLocation``.
 """
 
 from __future__ import annotations
@@ -48,12 +48,15 @@ class ModelLocation(ABC):
 
     @staticmethod
     def of(text: str) -> ModelLocation:
-        """The location a text names: a file path or a ``file:`` URI.
+        """The location a text names: a file path, a ``file:`` URI, or the ``http:`` or ``https:`` address of a model
+        on a server (see ``HttpLocation``, also for servers that want a login).
 
-        Raises ValueError for ``http:`` and ``https:``, which are not supported yet."""
+        Raises ValueError if an address is not valid, or contains a user name or password."""
         lower = text.lower()
-        if lower.startswith(("http://", "https://")):
-            raise ValueError(f"Models on a server are not supported yet: {text}")
+        if lower.startswith(("http:", "https:")):  # also with a slash missing: refused, not taken for a file
+            from .http_location import HttpLocation
+
+            return HttpLocation(text)
         return FileLocation(_path_of_uri(text) if lower.startswith("file:") else Path(text))
 
     @property

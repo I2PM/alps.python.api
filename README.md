@@ -171,6 +171,39 @@ the form made for git; `FileLocation(path, fmt)` names the format, whatever the 
 document to another place, replacing what is there; `doc.save(path)` writes a copy. For files, the check and the
 writing are two steps, so a change in the very moment between them goes unnoticed.
 
+#### On a server
+
+The location can also be the address of a model on a server; nothing else in the program changes:
+
+```python
+doc = PassDocument.open("https://server/dataset/data?graph=http%3A%2F%2Fexample.org%2Forder")
+```
+
+This is a named graph of a triple store that speaks the SPARQL 1.1 Graph Store Protocol, such as
+[Apache Jena Fuseki](https://jena.apache.org/documentation/fuseki2/) or [Oxigraph](https://github.com/oxigraph/oxigraph)
+(both are tested). `HttpLocation.graph` builds the address, and takes a login if the server wants one:
+
+```python
+from alps_api import Credentials, HttpLocation
+
+order = HttpLocation.graph("https://server/dataset/data", "http://example.org/order",
+                           credentials=Credentials.basic(user, password))   # or Credentials.bearer(token)
+doc = PassDocument.open(order)
+```
+
+Any other web address of a model file works too, `HttpLocation(address)`; saving needs a server that accepts `PUT`
+there. A missing model raises `FileNotFoundError`, as for files; other problems with the server or the network raise an
+`OSError` that explains them.
+
+- **Changes of others** are noticed as with files: the library compares the model's content before writing. If the
+  server sends an `ETag`, the write is bound to exactly that state; Fuseki and Oxigraph send none, so a change in the
+  very moment between the check and the writing goes unnoticed.
+- **Logins** are sent over HTTPS only, or to your own computer, and never to another address the server points to. They
+  do not belong into the address. `credentials` can also be a function that returns the `Authorization` header, to ask
+  the user or renew a token. `allow_plain_http=True` sends them without encryption, for a network you trust.
+- **Values** may come back written differently: Fuseki's database and Oxigraph store `007` as `7`; Oxigraph also stores
+  `PT0H30M` as `PT30M` and `xsd:positiveInteger` as `xsd:integer`. The library does not take that for a change.
+
 Other kinds of storage, such as a database, are added by implementing `ModelLocation`: a name, a format, and methods
 that read and write a model as bytes with a revision. The rest of the program stays the same.
 
@@ -275,13 +308,14 @@ the drawing.
 |---|---|
 | `alps_api.document` | `PassDocument`: loading, the raw and the inferred graph, element lookup, saving |
 | `alps_api.location` | `ModelLocation`, `FileLocation`: where a model is stored |
+| `alps_api.http_location` | `HttpLocation`, `Credentials`: models on a server |
 | `alps_api.elements` | The typed views and the kinds |
 | `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
 | `alps_api.issues` | Formats, options, load issues and errors |
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
-| `alps_api._inference`, `_validator`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
+| `alps_api._inference`, `_validator`, `_http`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
 `doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule

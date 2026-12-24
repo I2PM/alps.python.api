@@ -231,7 +231,8 @@ class PassElement:
         prop = URIRef(property_iri)
         self._doc._remove_links(self._node, prop, None)
         if value is not None:
-            literal = Literal(value, datatype=URIRef(datatype_iri)) if datatype_iri else Literal(value)
+            # as written: rdflib would turn "007" into "7"
+            literal = Literal(value, datatype=URIRef(datatype_iri), normalize=False) if datatype_iri else Literal(value)
             self._doc._add((self._node, prop, literal))
 
     def set_label(self, text: str | None, language: str = "") -> None:

@@ -89,7 +89,7 @@ class PassMerge:
         # (B - ((B - O) u (B - T))) u (O - B) u (T - B)
         merged = (b_lines & o_lines & t_lines) | (o_lines - b_lines) | (t_lines - b_lines)
         text = "\n".join(sorted(merged, key=utf16_key)) + "\n"
-        result = PassDocument.loads(text, RdfFormat.N_TRIPLES, ours.base_iri)
+        result = PassDocument._load_quietly(text.encode("utf-8"), RdfFormat.N_TRIPLES, ours.base_iri)
 
         conflicts: list[PassMerge.Conflict] = []
         _value_conflicts(b, o, t, conflicts)

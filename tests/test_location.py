@@ -10,6 +10,7 @@ from rdflib import Literal, URIRef
 from alps_api import (
     ConcurrentChangeError,
     FileLocation,
+    HttpLocation,
     InvalidIriError,
     IriHandling,
     Links,
@@ -178,8 +179,7 @@ def test_documents_without_location(file: Path) -> None:
     opened.save(file.with_name("copy.ttl"))
     assert opened.has_unsaved_changes, "save(path) writes a copy; the document stays where it was"
     for text in ("https://example.org/model", "HTTP://example.org/model"):
-        with pytest.raises(ValueError, match="not supported yet"):
-            ModelLocation.of(text)
+        assert ModelLocation.of(text) == HttpLocation(text)
 
 
 def test_validation_can_refuse_saving(file: Path) -> None:

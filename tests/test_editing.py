@@ -149,3 +149,10 @@ def test_rejected_edits_change_nothing() -> None:
     (timedelta(seconds=1.5), "PT1.5S"), (timedelta(minutes=5, seconds=2), "PT5M2S")])
 def test_durations_are_written_like_java(delta: timedelta, text: str) -> None:
     assert iso_duration(delta) == text
+
+
+def test_typed_values_stay_as_given() -> None:
+    model = PassDocument.create("http://example.org/m").create_process_model("M")
+    for kind, value in (("integer", "007"), ("dayTimeDuration", "PT0H30M"), ("boolean", "1"), ("integer", "x")):
+        model.set_value("http://example.org/p", value, "http://www.w3.org/2001/XMLSchema#" + kind)
+        assert model.value("http://example.org/p") == value

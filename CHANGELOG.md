@@ -18,7 +18,13 @@
 - New: `PassDocument.open(location)` opens a model from where it is stored and `doc.save()` writes it back, but never
   over a change by someone else (`ConcurrentChangeError`); `doc.merge_with_stored()` combines both versions,
   `doc.save_as(location)` moves the document, `doc.location` and `doc.has_unsaved_changes` tell its state.
-  `ModelLocation` stands for the place: files now (`FileLocation`), own kinds of storage by implementing it.
+  `ModelLocation` stands for the place: files (`FileLocation`), servers (`HttpLocation`), or own kinds of storage by
+  implementing it.
+- New: models on a server. `PassDocument.open("https://...")` works with triple stores that speak the SPARQL 1.1 Graph
+  Store Protocol (tested with Apache Jena Fuseki and Oxigraph) and with model files at any web address; `HttpLocation`
+  takes `Credentials` for servers with a login. It uses the standard library only.
+- Fix: `set_value` keeps a typed value as given, as loading and the other PASS libraries do; rdflib turned `007` into
+  `7` and `PT0H30M` into `PT30M`.
 - New: `PassMerge.three_way(base, ours, theirs)`, a three-way merge of PASS models with conflicts (`VALUE`,
   `DELETED`, `INVALID`), and the command `merge`, usable as git's merge driver (see the README).
 - Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were

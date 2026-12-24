@@ -142,10 +142,10 @@ class PassDocument:
     def open(cls, location: str | Path | ModelLocation, *, iri_handling: IriHandling = IriHandling.REPAIR,
              on_issue: Callable[[LoadIssue], None] | None = None,
              validation: ValidationOptions | None = None) -> PassDocument:
-        """Opens the model stored at a location; ``save()`` writes it back there. A text is a file path or a
-        ``file:`` URI (see ``ModelLocation.of``). The other parameters are those of ``load``.
+        """Opens the model stored at a location; ``save()`` writes it back there. A text is a file path or
+        an ``https:`` address (see ``ModelLocation.of``). The other parameters are those of ``load``.
 
-        Raises FileNotFoundError if there is no model."""
+        Raises FileNotFoundError if there is no model, and another OSError if it cannot be read."""
         place = location_of(location)
         stored = place.read()
         doc = cls._parse(stored.content, stored.format, stored.base_iri, iri_handling, on_issue,
@@ -157,7 +157,7 @@ class PassDocument:
 
     @classmethod
     def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
-               on_issue: Callable[[LoadIssue], None] | None, source: str) -> PassDocument:
+               on_issue: Callable[[LoadIssue], None] | None, source: str, *, quiet: bool = False) -> PassDocument:
         if fmt is RdfFormat.CANONICAL_TURTLE:
             fmt = RdfFormat.TURTLE  # reading the canonical form is reading Turtle
         issues: list[LoadIssue] = []
@@ -205,7 +205,7 @@ class PassDocument:
         for issue in issues:
             if on_issue:
                 on_issue(issue)
-        if issues:
+        if issues and not quiet:
             log.warning("Loaded %s with %d issue(s); first: %s", source, len(issues), issues[0].message)
         declared = sorted(str(s) for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef))
         doc = cls(graph, declared[0] if declared else base_iri, issues)
@@ -446,7 +446,7 @@ class PassDocument:
         """Saves the document to a location, replacing what is stored there, and makes it the document's
         ``location``. With the document's own location it overwrites the changes of others.
 
-        A text is a file path or a ``file:`` URI (see ``ModelLocation.of``). ``.ttl`` files are written in
+        A text is a file path or an ``https:`` address (see ``ModelLocation.of``). ``.ttl`` files are written in
         ``RdfFormat.CANONICAL_TURTLE``; ``FileLocation(path, fmt)`` names another format. Validates first if
         ``validation_options`` say so. If saving fails, the document stays where it was."""
         self._store(location_of(location), None)
@@ -473,7 +473,13 @@ class PassDocument:
 
     def _reload(self, content: bytes, fmt: RdfFormat, base_iri: str) -> PassDocument:
         """Reads a stored state for a merge: like the document, but without telling listeners or validating."""
-        return PassDocument.loads(content, fmt, base_iri, iri_handling=self._iri_handling)
+        return PassDocument._load_quietly(content, fmt, base_iri, self._iri_handling)
+
+    @classmethod
+    def _load_quietly(cls, content: bytes, fmt: RdfFormat, base_iri: str,
+                      iri_handling: IriHandling = IriHandling.REPAIR) -> PassDocument:
+        """Reads a model to compare it, without logging its issues: opening it has logged them."""
+        return cls._parse(content, fmt, base_iri, iri_handling, None, base_iri, quiet=True)
 
     def _store(self, location: ModelLocation, expected_revision: str | None) -> None:
         fmt = location.format
