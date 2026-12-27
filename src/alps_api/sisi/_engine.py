@@ -44,6 +44,8 @@ log = logging.getLogger("alps_api.sisi")
 
 #: How many earlier messages to the same subject are tried when looking for the one a message answers.
 MAXIMUM_RESPONSE_CONTEXT_SKIPS = 5
+#: How many steps one path may have; the calculation follows a path recursively.
+MAXIMUM_PATH_LENGTH = 500
 _NANOS_PER_DAY = 24.0 * 60 * 60 * 1_000_000_000
 
 
@@ -331,6 +333,8 @@ class PathTree:
                  input_: TransitionSnapshot | None, chance: float):
         self.run = run
         self.parent = parent
+        # the number of steps from the start of the path to this one, including those of the calling macro states
+        self.length = (run.simulation.caller_path_length if parent is None else parent.length) + 1
         self.state = state
         self.input = input_
         self.response_context_subject = ""
@@ -398,6 +402,7 @@ class PathTree:
 
     def initialize(self) -> bool:
         """Builds this path and everything after it; False if it leads nowhere."""
+        self.sim().count_path_step(self.length)
         if self._occurrences(self.state) > self.run.settings.max_recursion_depth:
             # visited too often on this branch without reaching an end: the branch ends here
             self.cut_off_by_recursion_depth = True
@@ -897,7 +902,7 @@ class PathTree:
             self.category_key = self.sim().category_key_of(state)
             if state.macro_behavior is not None:
                 self._macro_called = True
-                self._macro = run.macro(state.macro_behavior, state)
+                self._macro = run.macro(state.macro_behavior, state, self.length)
                 if self._macro is not None:
                     if self._macro.root is not None:
                         self.internal_duration.add(self._macro.root.overall)
@@ -1394,6 +1399,11 @@ def _is_guard_receive_state(s: StateSnapshot) -> bool:
 
 # ====================================================================== subjects
 
+def _changed(before: float, after: float) -> bool:
+    """Whether a time changed; "not a number" twice is no change, or two subjects would call each other forever."""
+    return before != after and not (before != before and after != after)
+
+
 class SubjectRun:
     """SiSi's view of one subject (or macro behavior): its path tree, the response, first-send and trigger paths it
     offers to the others, its waiting time until it is activated, and its results. Subjects and messages are matched
@@ -1410,6 +1420,8 @@ class SubjectRun:
         self.simulation = simulation
         self.root: PathTree | None = None
         self.root_valid = False
+        # the paths exceeded the limits (see SiSiSettings.max_path_steps): not simulated, and reported as such
+        self._too_many_paths = False
         self.start_state: StateSnapshot | None = None
         self.extending_subjects: list[SubjectRun] = []
         self._entry_state_extensions: list[StateSnapshot] = []
@@ -1447,6 +1459,25 @@ class SubjectRun:
         if self.start_state is None:
             self.finding(Severity.WARNING, None, f"Warning! No Start State found in SBD of: {self.name}")
             return
+        try:
+            self._build_paths()
+        except TooManyPathsError as e:
+            self._too_many_paths = True
+            self.root = None
+            self.root_valid = False
+            self._additional_entry_paths.clear()
+            self.response_objects.clear()
+            self.first_send_paths.clear()
+            self.trigger_paths.clear()
+            self.finding(Severity.ERROR, None, f"The behavior of {self.name} is not simulated: {e}. Fewer choices in a"
+                         " row, or a smaller recursion depth, reduce the paths.")
+            return
+        self._compare_messages_sent_in_sid_and_sbd()
+        self.try_to_calculate_all_response_paths()
+        self.try_to_calculate_all_first_send_paths()
+        self.try_to_calculate_all_trigger_paths(None)
+
+    def _build_paths(self) -> None:
         self.root = PathTree.new_root(self, self.start_state)
         self.root_valid = self.root.initialize()
         if not self.root_valid:
@@ -1456,10 +1487,6 @@ class SubjectRun:
             self._triggers_clear = False
             self.runtime_clear = False
         self._create_additional_entry_paths()
-        self._compare_messages_sent_in_sid_and_sbd()
-        self.try_to_calculate_all_response_paths()
-        self.try_to_calculate_all_first_send_paths()
-        self.try_to_calculate_all_trigger_paths(None)
 
     def _find_start_state(self) -> StateSnapshot | None:
         initial = self.behavior.initial_state
@@ -1602,7 +1629,10 @@ class SubjectRun:
 
     # ------------------------------------------------------------------ what this subject answers
 
-    def response_object(self, sender: str, inquiry: str, response: str) -> ResponseObject | None:
+    def response_object(self, sender: str, inquiry: str, response: str,
+                        asked: set[SubjectRun] | None = None) -> ResponseObject | None:
+        asked = asked or set()  # the subjects asked already, as subjects can extend each other in a circle
+        asked.add(self)
         found = None
         by_subject = self.response_objects.get(sender)
         if by_subject is not None:
@@ -1610,9 +1640,9 @@ class SubjectRun:
                 found = by_subject[inquiry].get(response)
         else:
             for e in self.extending_subjects:
-                if e is self:
+                if e in asked:
                     continue
-                found = e.response_object(sender, inquiry, response)
+                found = e.response_object(sender, inquiry, response, asked)
                 if found is not None:
                     break
         if found is not None:
@@ -1627,7 +1657,10 @@ class SubjectRun:
             found = r
         return found
 
-    def first_send_object(self, receiver: str, message: str) -> ResponseObject | None:
+    def first_send_object(self, receiver: str, message: str,
+                          asked: set[SubjectRun] | None = None) -> ResponseObject | None:
+        asked = asked or set()  # the subjects asked already, as subjects can extend each other in a circle
+        asked.add(self)
         result = None
         if receiver in self.first_send_paths:
             result = self.first_send_paths[receiver].get(message)
@@ -1637,9 +1670,9 @@ class SubjectRun:
             result.response_message = message
         else:
             for e in self.extending_subjects:
-                if e is self:
+                if e in asked:
                     continue
-                result = e.first_send_object(receiver, message)
+                result = e.first_send_object(receiver, message, asked)
                 if result is not None:
                     break
         if result is not None:
@@ -1807,7 +1840,7 @@ class SubjectRun:
             for r in list(by_receiver.values()):
                 previous = r.average_duration.mean
                 r.try_to_calculate_chance_and_time()
-                if previous != r.average_duration.mean:
+                if _changed(previous, r.average_duration.mean):
                     target = self.simulation.subject(r.target_subject)
                     if target is not None and target is not self:
                         target.waiting_until_activation.known = False
@@ -1822,7 +1855,7 @@ class SubjectRun:
                     for r in list(by_triggered.values()):
                         previous = r.average_duration.mean
                         r.try_to_calculate_chance_and_time()
-                        if previous != r.average_duration.mean:
+                        if _changed(previous, r.average_duration.mean):
                             target = self.simulation.subject(r.target_subject)
                             if target is not None and target.using_trigger:
                                 if triggered_subjects is None:
@@ -1902,7 +1935,7 @@ class SubjectRun:
 
     def check_all_states_and_transitions_in_a_path(self) -> None:
         """Every state and transition should lie on a valid path; group states are containers and do not count."""
-        if self.behavior is None:
+        if self.behavior is None or self._too_many_paths:
             return
         in_tree = set(self._visited_transitions) | self.states_in_tree
         for p in self._additional_entry_paths:
@@ -1924,8 +1957,9 @@ class SubjectRun:
     def finding(self, severity: Severity, element: ElementSnapshot | None, message: str) -> None:
         self.simulation.report(severity, self.name, self.iri if element is None else element.iri, message)
 
-    def macro(self, macro_behavior: SubjectBehaviorSnapshot, caller: StateSnapshot) -> SubjectRun | None:
-        return self.simulation.macro(macro_behavior, self, caller)
+    def macro(self, macro_behavior: SubjectBehaviorSnapshot, caller: StateSnapshot, path_length: int
+              ) -> SubjectRun | None:
+        return self.simulation.macro(macro_behavior, self, caller, path_length)
 
     def result(self) -> SubjectResult:
         chances: dict[str, float] = {}
@@ -2015,6 +2049,10 @@ def _add_category_time(groups: dict[str, list[Distribution]], names: dict[str, s
         g[3].add(time)
 
 
+class TooManyPathsError(Exception):
+    """Raised while building a behavior's paths when they exceed the limits."""
+
+
 class Simulation:
     """One SiSi run over a process model: sets up the subjects, then recalculates them until all times are known,
     then reports."""
@@ -2039,6 +2077,8 @@ class Simulation:
         self._runs_by_behavior: dict[str, SubjectRun] = {}
         self._label_of = label_of or (lambda iri: None)
         self._message_categories: dict[str, list] = {}
+        self._path_steps = 0  # the steps of all paths built so far
+        self.caller_path_length = 0  # while a macro is set up: the length of the path to the state calling it
 
     def category_key_of(self, e: ElementSnapshot) -> str:
         """SiSi's category key of an element, "element type|category name": the ALPS exporter types a categorized
@@ -2237,6 +2277,15 @@ class Simulation:
                                   _nanos(info_ex), main.to_stats(), secondary.to_stats(), waiting.to_stats(),
                                   message_categories, process_categories)
 
+    def count_path_step(self, length: int) -> None:
+        """Counts a step of a path, ``length`` steps from its start."""
+        if length > MAXIMUM_PATH_LENGTH:
+            raise TooManyPathsError(f"a path has more than {MAXIMUM_PATH_LENGTH} steps")
+        if self._path_steps >= self.settings.max_path_steps:
+            raise TooManyPathsError(f"the paths of the model have more than {self.settings.max_path_steps} steps in"
+                                    " total")
+        self._path_steps += 1
+
     def transmission_time(self, message_name: str) -> Distribution | None:
         return self._transmission_times.get(message_name)
 
@@ -2250,8 +2299,8 @@ class Simulation:
         if key not in self._findings:
             self._findings[key] = Finding(self._section, severity, subject, element_iri, message)
 
-    def macro(self, macro: SubjectBehaviorSnapshot, caller: SubjectRun, calling_state: StateSnapshot
-              ) -> SubjectRun | None:
+    def macro(self, macro: SubjectBehaviorSnapshot, caller: SubjectRun, calling_state: StateSnapshot,
+              path_length: int) -> SubjectRun | None:
         """The run of a macro behavior, set up once; None for a macro that (indirectly) calls itself."""
         done = self._macros.get(macro.iri)
         if done is not None:
@@ -2265,7 +2314,9 @@ class Simulation:
             return None
         self._macros_in_progress.add(macro.iri)
         run = MacroRun(macro, self)
+        outer, self.caller_path_length = self.caller_path_length, path_length
         run.initialize_subject()
+        self.caller_path_length = outer
         self._macros_in_progress.discard(macro.iri)
         self._macros[macro.iri] = run
         self._macro_runs.append(run)

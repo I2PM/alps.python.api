@@ -19,13 +19,14 @@ from rdflib import OWL, RDF, RDFS, Graph, Literal, URIRef
 from rdflib.namespace import NamespaceManager
 from rdflib.term import Node
 
-from . import _canonical, _inference, _iri_split
+from . import _canonical, _inference, _iri_split, _limits
 from ._iri_repair import decode, scan_rdf_xml
 from ._jsonld_repair import scan_json_ld
 from ._lang_tags import format_tag, json_ld_keeps, split_direction
 from ._literal_check import check as check_literals
 from ._literal_check import is_valid as literal_is_valid
 from ._literal_lines import turtle_lines
+from ._recursion import with_deep_recursion
 from .elements import VIEW_TYPES, PassElement, ProcessModel, by_iri
 from .validation import ValidationOptions, ValidationReport
 from .issues import InvalidIriError, IriHandling, Links, LoadIssue, RdfFormat, UnreadableDocumentError
@@ -48,6 +49,10 @@ _HIERARCHY_PROPERTIES = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
 # rdflib's RDF/XML parser, noting the lines of invalid literals (_literal_lines)
 _RDF_XML_LINES = "alps-rdfxml-lines"
 rdflib.plugin.register(_RDF_XML_LINES, rdflib.parser.Parser, "alps_api._literal_lines", "RdfXmlLineParser")
+
+
+#: rdflib's Turtle parser takes up to 9 frames for each open bracket: more than these get a stack of their own
+_FEW_BRACKETS = 10
 
 
 class _Origin(NamedTuple):
@@ -95,6 +100,7 @@ class PassDocument:
         self._stored_revision = -1
         self._stored_statements: frozenset[tuple] = frozenset()  # what is stored there, see has_unsaved_changes
         self._iri_handling = IriHandling.REPAIR  # how it was loaded, for merge_with_stored
+        self._allow_remote_contexts = False  # likewise
 
     # ---------------------------------------------------------------- creating and loading
 
@@ -115,33 +121,42 @@ class PassDocument:
     @classmethod
     def load(cls, path: str | Path, *, iri_handling: IriHandling = IriHandling.REPAIR,
              on_issue: Callable[[LoadIssue], None] | None = None,
-             validation: ValidationOptions | None = None) -> PassDocument:
+             validation: ValidationOptions | None = None,
+             allow_remote_contexts: bool = False) -> PassDocument:
         """Loads a document from a file. The format is taken from the content and the file name.
 
         Invalid IRIs are repaired and reported (``load_issues``), or refused with ``IriHandling.STRICT``.
         ``validation`` becomes the document's validation options; with ``validate_on_load`` the document is
         validated right after loading and the report goes to ``on_report``.
+
+        ``allow_remote_contexts`` also loads contexts that a JSON-LD document only refers to
+        (``"@context": "https://..."``). Without it, such a document is refused, because loading it would make this
+        computer contact any address the document names. Only for documents from people you trust.
         """
         path = Path(path)
         data = path.read_bytes()
         fmt = detect_format(path, data)
         if fmt is None:
             raise UnreadableDocumentError(f"Unknown RDF format: {path}")
-        return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path))._loaded(validation)
+        return cls._parse(data, fmt, path.resolve().as_uri(), iri_handling, on_issue, str(path),
+                          allow_remote_contexts)._loaded(validation)
 
     @classmethod
     def loads(cls, data: str | bytes, fmt: RdfFormat, base_iri: str, *,
               iri_handling: IriHandling = IriHandling.REPAIR,
               on_issue: Callable[[LoadIssue], None] | None = None,
-              validation: ValidationOptions | None = None) -> PassDocument:
+              validation: ValidationOptions | None = None,
+              allow_remote_contexts: bool = False) -> PassDocument:
         """Loads a document from a string or bytes in the given format."""
         raw = data.encode("utf-8") if isinstance(data, str) else data
-        return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri)._loaded(validation)
+        return cls._parse(raw, fmt, base_iri, iri_handling, on_issue, base_iri,
+                          allow_remote_contexts)._loaded(validation)
 
     @classmethod
     def open(cls, location: str | Path | ModelLocation, *, iri_handling: IriHandling = IriHandling.REPAIR,
              on_issue: Callable[[LoadIssue], None] | None = None,
-             validation: ValidationOptions | None = None) -> PassDocument:
+             validation: ValidationOptions | None = None,
+             allow_remote_contexts: bool = False) -> PassDocument:
         """Opens the model stored at a location; ``save()`` writes it back there. A text is a file path or
         an ``https:`` address (see ``ModelLocation.of``). The other parameters are those of ``load``.
 
@@ -149,7 +164,7 @@ class PassDocument:
         place = location_of(location)
         stored = place.read()
         doc = cls._parse(stored.content, stored.format, stored.base_iri, iri_handling, on_issue,
-                         place.name)._loaded(validation)
+                         place.name, allow_remote_contexts)._loaded(validation)
         doc._origin = _Origin.at(place, stored.revision, stored.content, stored.format, stored.base_iri)
         doc._stored_revision = doc.revision
         doc._stored_statements = doc._statements()
@@ -157,51 +172,55 @@ class PassDocument:
 
     @classmethod
     def _parse(cls, data: bytes, fmt: RdfFormat, base_iri: str, iri_handling: IriHandling,
-               on_issue: Callable[[LoadIssue], None] | None, source: str, *, quiet: bool = False) -> PassDocument:
+               on_issue: Callable[[LoadIssue], None] | None, source: str, allow_remote_contexts: bool = False, *,
+               quiet: bool = False) -> PassDocument:
         if fmt is RdfFormat.CANONICAL_TURTLE:
             fmt = RdfFormat.TURTLE  # reading the canonical form is reading Turtle
         issues: list[LoadIssue] = []
         graph = Graph()
         repair = iri_handling is IriHandling.REPAIR
-        text: str | None = None
-        original: str | None = None  # the text as written: line numbers of invalid literals are searched in it
         # Every format is decoded as Java does: a byte order mark, else an XML declaration's encoding, else UTF-8;
         # bytes that are not valid there become U+FFFD
-        original = decode(data)
-        if fmt is RdfFormat.RDF_XML:
-            scan = scan_rdf_xml(original, repair=repair)
-        elif fmt is RdfFormat.JSON_LD:
-            scan = scan_json_ld(original, repair=repair)
-        else:
-            scan = None
-            text = original
-        if scan is not None:
-            issues += scan.issues
-            if iri_handling is IriHandling.STRICT and scan.issues:
-                raise InvalidIriError(scan.issues)
-            text = scan.text
-        if fmt is RdfFormat.RDF_XML and text is not None:
-            _require_qualified_root(text, source)
+        original = text = decode(data)  # the text as written: line numbers of invalid literals are searched in it
+        # the lines the reference names for invalid literals: RDF/XML where their element is closed, Turtle where they
+        # start; the other formats name none (the check searches the text)
+        literal_lines: dict[str, int] = {}
         with _quiet_rdflib():
             try:
-                # the lines the reference names for invalid literals: RDF/XML where their element is closed,
-                # Turtle where they start; the other formats name none (the check searches the text)
-                literal_lines: dict[str, int] = {}
-                if fmt is RdfFormat.RDF_XML and text is not None:
+                # the limits (_limits) come first: nothing that recurses may see a document beyond them
+                brackets = 0
+                scan = None
+                if fmt is RdfFormat.JSON_LD:
+                    _limits.check_json_nesting(text)
+                    scan = scan_json_ld(text, repair, allow_remote_contexts)
+                elif fmt is RdfFormat.RDF_XML:
+                    scan = scan_rdf_xml(text, repair)
+                else:
+                    brackets = _limits.check_turtle_nesting(text)
+                if scan is not None:
+                    issues += scan.issues
+                    if iri_handling is IriHandling.STRICT and scan.issues:
+                        raise InvalidIriError(scan.issues)
+                    text = scan.text
+                if fmt is RdfFormat.RDF_XML:
+                    text = _limits.expand_entities(text)
+                    _limits.check_xml_nesting(text)
+                    _require_qualified_root(text)
                     graph.parse(data=text, format=_RDF_XML_LINES, publicID=base_iri, literal_lines=literal_lines,
                                 is_invalid=lambda o: not literal_is_valid(o))
-                elif text is not None:
-                    graph.parse(data=text, format=fmt.value, publicID=base_iri)
+                elif brackets > _FEW_BRACKETS:
+                    with_deep_recursion(lambda: graph.parse(data=text, format=fmt.value, publicID=base_iri))
                 else:
-                    graph.parse(data=data, format=fmt.value, publicID=base_iri)
-                    text = data.decode("utf-8", errors="replace")
+                    graph.parse(data=text, format=fmt.value, publicID=base_iri)
                 _languages_as_jena(graph, fmt is RdfFormat.JSON_LD)
+            except InvalidIriError:
+                raise
             except Exception as e:  # rdflib raises many kinds (SAX, syntax, type errors)
                 raise UnreadableDocumentError(f"Not a readable {fmt.name} document: {source}: {e}") from e
             if fmt is RdfFormat.TURTLE:
                 invalid = {str(o) for o in graph.objects() if isinstance(o, Literal) and not literal_is_valid(o)}
                 literal_lines = turtle_lines(text, invalid)
-            issues += check_literals(graph, original if original is not None else text, literal_lines)
+            issues += check_literals(graph, original, literal_lines)
         for issue in issues:
             if on_issue:
                 on_issue(issue)
@@ -210,6 +229,7 @@ class PassDocument:
         declared = sorted(str(s) for s in graph.subjects(RDF.type, OWL.Ontology) if isinstance(s, URIRef))
         doc = cls(graph, declared[0] if declared else base_iri, issues)
         doc._iri_handling = iri_handling
+        doc._allow_remote_contexts = allow_remote_contexts
         return doc
 
     def _loaded(self, validation: ValidationOptions | None) -> PassDocument:
@@ -469,17 +489,19 @@ class PassDocument:
         merged._origin = _Origin.at(origin.location, now.revision, now.content, now.format, now.base_iri)
         merged._validation_options = self._validation_options
         merged._iri_handling = self._iri_handling
+        merged._allow_remote_contexts = self._allow_remote_contexts
         return result
 
     def _reload(self, content: bytes, fmt: RdfFormat, base_iri: str) -> PassDocument:
         """Reads a stored state for a merge: like the document, but without telling listeners or validating."""
-        return PassDocument._load_quietly(content, fmt, base_iri, self._iri_handling)
+        return PassDocument._load_quietly(content, fmt, base_iri, self._iri_handling, self._allow_remote_contexts)
 
     @classmethod
     def _load_quietly(cls, content: bytes, fmt: RdfFormat, base_iri: str,
-                      iri_handling: IriHandling = IriHandling.REPAIR) -> PassDocument:
+                      iri_handling: IriHandling = IriHandling.REPAIR,
+                      allow_remote_contexts: bool = False) -> PassDocument:
         """Reads a model to compare it, without logging its issues: opening it has logged them."""
-        return cls._parse(content, fmt, base_iri, iri_handling, None, base_iri, quiet=True)
+        return cls._parse(content, fmt, base_iri, iri_handling, None, base_iri, allow_remote_contexts, quiet=True)
 
     def _store(self, location: ModelLocation, expected_revision: str | None) -> None:
         fmt = location.format
@@ -571,7 +593,13 @@ class PassDocument:
             # element names as Jena writes them: rdflib's own split would write "max%20count" as an element name
             graph.namespace_manager = _JenaQnames(graph)
         try:
-            return graph.serialize(format=fmt.value, encoding="utf-8")
+            content = graph.serialize(format=fmt.value, encoding="utf-8")
+            # rdflib writes blank nodes inside each other; what is saved must be readable again
+            if fmt is RdfFormat.TURTLE:
+                _limits.check_turtle_nesting(content.decode("utf-8"))
+            elif fmt is RdfFormat.JSON_LD:
+                _limits.check_json_nesting(content.decode("utf-8"))
+            return content
         except Exception as e:  # rdflib raises many kinds
             raise ValueError(f"Could not write the document as {fmt.name}: {e}") from e
         finally:
@@ -703,12 +731,13 @@ def _quiet_rdflib():
 
     rdflib normally rewrites lexical forms while parsing ("P1DT" becomes "P1D"), which would change the document's
     data and hide invalid values; and it logs a traceback for every literal it cannot convert, which are reported as
-    LoadIssues instead.
+    LoadIssues instead. HTML literals stay texts: any text is valid there, and parsing deeply nested HTML takes minutes.
     """
     term_log = logging.getLogger("rdflib.term")
     level = term_log.level
     normalize = rdflib.NORMALIZE_LITERALS
     valid_langtag = rdflib.term._is_valid_langtag
+    html = rdflib.term._toPythonMapping.pop(RDF.HTML, None)
     term_log.setLevel(logging.CRITICAL)
     rdflib.NORMALIZE_LITERALS = False
     # any language tag is readable, as in Jena (rdflib refuses tags such as "en_US" or "123")
@@ -718,6 +747,8 @@ def _quiet_rdflib():
             warnings.simplefilter("ignore")
             yield
     finally:
+        if html is not None:
+            rdflib.term._toPythonMapping[RDF.HTML] = html
         rdflib.term._is_valid_langtag = valid_langtag
         rdflib.NORMALIZE_LITERALS = normalize
         term_log.setLevel(level)
@@ -805,15 +836,14 @@ class _RootFound(Exception):
 _NOT_XML_CHAR = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
-def _require_qualified_root(text: str, source: str) -> None:
+def _require_qualified_root(text: str) -> None:
     """RDF/XML needs a namespaced root element (rdf:RDF or a typed node); rdflib would read any other XML file,
     such as an HTML export, as an empty model. And it must consist of XML characters: expat lets NUL characters pass
     (and so reads UTF-16 without a byte order mark, decoded as UTF-8), Java's XML parser does not."""
     bad = _NOT_XML_CHAR.search(text)
     if bad:
         line = text.count("\n", 0, bad.start()) + 1
-        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: line {line}: the character "
-                                      f"U+{ord(bad.group()):04X} is not allowed in XML")
+        raise ValueError(f"line {line}: the character U+{ord(bad.group()):04X} is not allowed in XML")
     parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
     root: list[str] = []
 
@@ -826,8 +856,5 @@ def _require_qualified_root(text: str, source: str) -> None:
         parser.Parse(text, True)
     except _RootFound:
         pass
-    except xml.parsers.expat.ExpatError as e:
-        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: {e}") from e
     if root and " " not in root[0]:
-        raise UnreadableDocumentError(f"Not a readable RDF_XML document: {source}: the root element <{root[0]}> "
-                                      "has no namespace")
+        raise ValueError(f"the root element <{root[0]}> has no namespace")

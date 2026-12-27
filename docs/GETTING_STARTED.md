@@ -13,15 +13,25 @@ The same tutorial exists for the other PASS libraries, with the same model and t
 
 ## 1. Get the library
 
-You need Python 3.10 or later. Install the library from the
-[release](https://github.com/I2PM/alps.python.api/releases/tag/v1.1.1), as described in the
-[README](../README.md#installing):
+You need [Python](https://www.python.org/downloads/) 3.10 or later. Make a folder for the tutorials, open a terminal
+in it, and create a virtual environment there, a place for the libraries of this one project:
 
 ```sh
-pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.1/alps_python_api-1.1.1-py3-none-any.whl
+python -m venv .venv
+.venv\Scripts\activate              # Windows
+source .venv/bin/activate           # Linux and macOS (use python3 in the line before)
 ```
 
-Then save the program as `getting_started.py` and run it with a folder for its files (default: the current folder):
+If PowerShell refuses to run the activation script, use the Command Prompt (`cmd`) instead. Activate the environment
+again in every new terminal. Then install the library from the
+[release](https://github.com/I2PM/alps.python.api/releases/tag/v1.2.0); pip also fetches the two libraries it needs:
+
+```sh
+pip install https://github.com/I2PM/alps.python.api/releases/download/v1.2.0/alps_python_api-1.2.0-py3-none-any.whl
+```
+
+Save the [program](../examples/getting_started.py) as `getting_started.py` in the folder (on GitHub, use the button
+*Download raw file*) and run it. It writes its files to the current folder, or to the one you name after it:
 
 ```sh
 python getting_started.py
@@ -118,15 +128,16 @@ doc.save(folder / "order-process.ttl")      # the same model in Turtle
 
 `save` takes a `pathlib.Path` or a string. The format is taken from the file extension: `.owl`, `.rdf` and `.xml`
 for RDF/XML, `.ttl` for Turtle, `.jsonld` and `.json` for JSON-LD and `.nt` for N-Triples. The `.owl` file opens in
-the other PASS tools, such as the [Visio add-in](https://github.com/I2PM/ALPS-Visio-Add-In).
+the other PASS tools, such as the [Visio add-in](https://github.com/MatthesElstermann/ALPS-Visio-Add-In).
 
-## 5. Load a model and read it
+## 5. Open a model and read it
 
-Loading works the same for any of the formats. This walks through every subject, its states and their transitions:
+`PassDocument.open` reads any of the formats, and remembers where the model came from. This walks through every
+subject, its states and their transitions:
 
 <!-- snippet: read -->
 ```python
-loaded = PassDocument.load(folder / "order-process.owl")
+loaded = PassDocument.open(folder / "order-process.owl")
 for m in loaded.process_models:
     for subject in m.subjects:
         print(f"Subject {subject.label or '?'}"
@@ -223,7 +234,7 @@ loading or saving; see [Features](../README.md#features).
 ## 8. Change the model
 
 Now connect the new state: the transition `OrderReceived` leads to it instead, and a new transition leads on to
-sending the delivery. Then validate again and save:
+sending the delivery. Then validate again and save. `save()` writes the model back to the file it was opened from:
 
 <!-- snippet: fix -->
 ```python
@@ -233,7 +244,7 @@ order_received.target = check_stock
 shop_sbd.create_transition("StockChecked", check_stock, send_delivery_state)
 report = loaded.validate()
 print(f"conforms: {str(report.conforms).lower()}, issues: {len(report.issues)}")
-loaded.save(folder / "order-process.owl")
+loaded.save()      # back to the file it was opened from
 ```
 
 ```text
@@ -311,13 +322,13 @@ Shop: AwaitOrder -> CheckStock -> SendDelivery -> Done
 
 ## Where to go next
 
-- **Your own models.** Load a model from the Visio add-in or another PASS tool with `PassDocument.load(path)` and
+- **[Working together on a model](WORKING_TOGETHER.md)**: several people change one model without losing anything; with
+  git, and on a server.
+- **[Checking and simulating a model](CHECK_AND_SIMULATE.md)**: what is wrong with a model from another tool, and how
+  long the process takes.
+- **Your own models.** Open a model from the Visio add-in or another PASS tool with `PassDocument.open(path)` and
   print it as in step 5. Models with several layers, extensions and interface subjects are described in the
   [README](../README.md#features).
 - **Everything else in a model.** Properties without a typed property, such as SimpleSim values or the 2D layout, are
   read and written by IRI: `state.value(Alps.hasSimpleSimDurationMeanValue)`, `state.set_value(...)`,
   `subject.related(...)`. See the [Quick start](../README.md#quick-start).
-- **Simulation and the model check.** [SiSi](../README.md#sisi-model-check-and-simulation) computes times, chances
-  and costs (SimpleSim) and runs the model check of the Visio add-in.
-- **Files from other tools.** Invalid IRIs are repaired or kept and reported, and values that do not match their
-  datatype are kept and reported, see [Features](../README.md#features).

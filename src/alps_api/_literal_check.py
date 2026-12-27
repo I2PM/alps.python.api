@@ -7,6 +7,7 @@ ill_typed flag.
 
 from __future__ import annotations
 
+import bisect
 import re
 
 from rdflib import RDF, XSD, Graph, Literal, URIRef
@@ -34,7 +35,7 @@ def is_valid(literal: Literal) -> bool:
     pattern = _PATTERNS.get(datatype)
     if pattern is not None:
         m = pattern.fullmatch(str(literal))
-        return m is not None and all(int(g) <= _INT_MAX for g in m.groups() if g is not None)
+        return m is not None and all(_fits_int(g) for g in m.groups() if g is not None)
     return not literal.ill_typed
 
 
@@ -50,13 +51,19 @@ def check(raw: Graph, source_text: str | None, literal_lines: dict[str, int] | N
                 entry[0], entry[1] = _local_name(str(p)), element
             entry[2] += 1
     issues = []
+    line_ends = [m.start() for m in re.finditer("\n", source_text)] if found and source_text else []
     for (value, datatype), (prop, element, count) in found.items():
         detail = f"for {_short(datatype)} in {prop} of {element}"
-        line = (literal_lines or {}).get(value) or _line_of(source_text, value)
+        line = (literal_lines or {}).get(value) or _line_of(source_text, value, line_ends)
         issues.append(LoadIssue(LoadIssueKind.LITERAL_INVALID, line, value, "", count,
                                 detail))
     issues.sort(key=lambda i: (i.line or 10**9, i.original))
     return issues
+
+
+def _fits_int(digits: str) -> bool:
+    digits = digits.lstrip("0")
+    return len(digits) <= 10 and int(digits or "0") <= _INT_MAX  # Python refuses to read very long numbers
 
 
 def _short(datatype: str) -> str:
@@ -67,8 +74,8 @@ def _local_name(iri: str) -> str:
     return _iri_split.local_name(iri)
 
 
-def _line_of(text: str | None, value: str) -> int:
+def _line_of(text: str | None, value: str, line_ends: list[int]) -> int:
     if not text or not value:
         return 0
     at = text.find(value)
-    return text.count("\n", 0, at) + 1 if at >= 0 else 0
+    return bisect.bisect_left(line_ends, at) + 1 if at >= 0 else 0

@@ -7,22 +7,32 @@ keys. Never touched: @value and other literal values. Uses the same encoding as 
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Collection
 from typing import Any
 
 from ._iri_repair import ScanResult, encode
+from ._limits import external_context
 from .issues import LoadIssue, LoadIssueKind
 
 _IRI_KEYWORDS = {"@id", "@type", "@base", "@vocab"}
+_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\n')
 _WALKED_KEYWORDS = {"@list", "@set", "@graph", "@reverse", "@included", "@nest"}
 
 
-def scan_json_ld(text: str, repair: bool) -> ScanResult:
-    """Scans JSON-LD text for invalid IRIs (see scan_rdf_xml for the meaning of ``repair``)."""
+def scan_json_ld(text: str, repair: bool, allow_remote_contexts: bool = False) -> ScanResult:
+    """Scans JSON-LD text for invalid IRIs (see scan_rdf_xml for the meaning of ``repair``). Raises ValueError for
+    text that is not JSON, and for external contexts unless they are allowed."""
     root = json.loads(text)
+    external = None if allow_remote_contexts else external_context(root)
+    if external is not None:
+        raise ValueError(f"it refers to the external context <{external}>, which is only loaded with "
+                         "allow_remote_contexts=True")
     counts: dict[str, int] = {}
     repaired = _walk(root, False, counts)
     kind = LoadIssueKind.IRI_REPAIRED if repair else LoadIssueKind.IRI_INVALID
-    issues = [LoadIssue(kind, _line_of(text, original), original, encode(original), n)
+    lines = _lines_of(text, counts)
+    issues = [LoadIssue(kind, lines.get(original, 0), original, encode(original), n)
               for original, n in counts.items()]
     out = json.dumps(repaired, ensure_ascii=False) if repair and issues else text
     return ScanResult(out, issues)
@@ -70,6 +80,19 @@ def _repair_string(iri: str, counts: dict[str, int]) -> str:
     return fixed
 
 
-def _line_of(text: str, original: str) -> int:
-    at = text.find(json.dumps(original, ensure_ascii=False))
-    return text.count("\n", 0, at) + 1 if at >= 0 else 0
+def _lines_of(text: str, originals: Collection[str]) -> dict[str, int]:
+    """The line of the first occurrence of each invalid IRI, if the text writes it as this library would. One pass over
+    the text: searching it for each IRI would take minutes for a file full of invalid ones."""
+    wanted = {json.dumps(original, ensure_ascii=False): original for original in originals}
+    lines: dict[str, int] = {}
+    if not wanted:
+        return lines
+    line = 1
+    for found in _STRING.finditer(text):
+        if found.group() == "\n":
+            line += 1
+        elif (original := wanted.pop(found.group(), None)) is not None:
+            lines[original] = line
+            if not wanted:
+                break
+    return lines

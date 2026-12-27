@@ -1,8 +1,8 @@
 """Compares alps.python.api with the reference, alps.java.api and alps-sisi, on any folder of models (for example
 real models that are not part of the conformance suite).
 
-    python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.1.1-all.jar
-        --sisi alps-sisi-1.1.1.jar MODEL_FOLDER [...]
+    python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.2.0-all.jar
+        --sisi alps-sisi-1.2.0.jar MODEL_FOLDER [...]
 
 The suite's generator writes the reference's files for every model (FORMAT.md in alps.conformance): how it reads,
 its load issues, validation findings, snapshot and SiSi tables. This tool writes the same files with Python and

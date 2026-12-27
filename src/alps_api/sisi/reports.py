@@ -161,9 +161,11 @@ def _bool(b: bool) -> str:
 
 
 def _csv(s: str | None) -> str:
-    if s is None:
+    if not s:
         return ""
-    if ";" in s or '"' in s or "\n" in s:
+    if s[0] in "=+-@\t\r":  # a spreadsheet would run such a text as a formula; the apostrophe makes it a text
+        s = "'" + s
+    if any(c in s for c in ';"\n\r'):
         return '"' + s.replace('"', '""') + '"'
     return s
 

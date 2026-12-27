@@ -235,12 +235,11 @@ def _check_address(address: str) -> None:
 
 
 def _revision(content: bytes, fmt: RdfFormat, base_iri: str) -> str:
-    """The content hash; for a model that has none (see ``PassDocument.content_hash``) the hash of the bytes."""
+    """The content hash; the hash of the bytes for a model that has none (see ``PassDocument.content_hash``), and for one
+    that cannot be read with the default options: the caller's options may allow it, or else reading it reports why."""
     try:
         return PassDocument._load_quietly(content, fmt, base_iri).content_hash()
-    except UnreadableDocumentError:
-        raise
-    except ValueError:  # no canonical form
+    except ValueError:  # no canonical form, or unreadable (UnreadableDocumentError)
         return "bytes:" + _sha256_of_bytes(content)
 
 

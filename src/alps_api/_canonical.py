@@ -107,16 +107,24 @@ def _blank_node_names(statements: list[Triple]) -> dict[BNode, str]:
     if not blank:
         return {}
 
+    # First the blank nodes that hang on nothing or on an IRI, then, level by level, those below them. As each is the
+    # object of at most one statement, this finds every blank node once, except those on a cycle.
+    levels: list[list[BNode]] = []
+    level = [b for b in blank if b not in incoming or not isinstance(incoming[b][0], BNode)]
+    while level:
+        levels.append(level)
+        level = [o for b in level for _, _, o in outgoing.get(b, ()) if isinstance(o, BNode)]
+    if sum(map(len, levels)) != len(blank):
+        raise _refused("blank nodes that can reach themselves")
+
+    # from the innermost level outwards, without recursion: nesting may be deeper than the stack
     content: dict[BNode, str] = {}
-    for b in blank:
-        _content(b, outgoing, content, set())
+    for level in reversed(levels):
+        for b in level:
+            content[b] = _content(b, outgoing, content)
 
     names: dict[BNode, str] = {}
-    # First the blank nodes that hang on nothing or on an IRI, then, level by level, those below named ones.
-    level = [b for b in blank if b not in incoming or not isinstance(incoming[b][0], BNode)]
-    if not level:
-        raise _refused("blank nodes that can reach themselves")
-    while level:
+    for level in levels:
         by_key: dict[str, list[BNode]] = {}
         for b in level:
             parent = incoming.get(b)
@@ -128,28 +136,17 @@ def _blank_node_names(statements: list[Triple]) -> dict[BNode, str]:
         for key, group in by_key.items():
             for i, b in enumerate(group):
                 names[b] = "b" + key[:16] + ("" if i == 0 else f"_{i + 1}")
-        level = [o for b in level for _, _, o in outgoing.get(b, ()) if isinstance(o, BNode)]
-    if len(names) != len(blank):
-        raise _refused("blank nodes that can reach themselves")
     return names
 
 
-def _content(b: BNode, outgoing: dict[BNode, list[Triple]], content: dict[BNode, str], path: set[BNode]) -> str:
-    known = content.get(b)
-    if known is not None:
-        return known
-    if b in path:
-        raise _refused("blank nodes that can reach themselves")
-    path.add(b)
+def _content(b: BNode, outgoing: dict[BNode, list[Triple]], content: dict[BNode, str]) -> str:
+    """The content hash of a blank node, once those of the blank nodes below it are known."""
     lines = []
     for _, p, o in outgoing.get(b, ()):
-        obj = "_:" + _content(o, outgoing, content, path) if isinstance(o, BNode) else _term(o, {})
+        obj = "_:" + content[o] if isinstance(o, BNode) else _term(o, {})
         lines.append(f"{_iri(str(p))} {obj}\n")
-    path.discard(b)
     lines.sort(key=utf16_key)
-    result = sha256("".join(lines))
-    content[b] = result
-    return result
+    return sha256("".join(lines))
 
 
 # ---------------------------------------------------------------- terms

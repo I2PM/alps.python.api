@@ -5,48 +5,56 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Version 1.1.1**, the counterpart of alps.java.api 1.1.1 (named after Standard PASS 1.1.0, which it implements
-> together with ALPS 0.9.0). It offers everything the Java library does: loading, inference, typed views, editing,
-> saving, validation, snapshots, and SiSi with its model check. All give exactly the Java library's results, on every
-> model of the shared conformance suite and on 30 real models, and statement for statement when editing (see
-> [Same results as alps.java.api](#same-results-as-alpsjavaapi) for the few differences of the platform). Within version 1, everything except `alps_api.sisi` keeps its
-> compatibility: minor versions only add. SiSi is experimental, like its Java port, and may still change. See
-> [CHANGELOG.md](CHANGELOG.md).
+> **Version 1.2.0**, the counterpart of alps.java.api 1.2.0. It implements Standard PASS 1.1.0 and ALPS 0.9.0. It
+> offers everything the Java library does: loading, inference, typed views, editing, saving, models on servers, merging,
+> validation, snapshots, and SiSi with its model check. All give exactly the Java library's results, on every model of
+> the shared conformance suite and on 30 real models, and statement for statement when editing (see
+> [Same results as alps.java.api](#same-results-as-alpsjavaapi) for the few differences of the platform). Within
+> version 1, everything except `alps_api.sisi` keeps its compatibility: minor versions only add to the API. SiSi is
+> experimental, like its Java port, and may still change. See [CHANGELOG.md](https://github.com/I2PM/alps.python.api/blob/main/CHANGELOG.md).
 
-**New to the library?** [Getting started](https://github.com/I2PM/alps.python.api/blob/main/docs/GETTING_STARTED.md) builds, saves, loads, checks and walks through a
-small process model in about 15 minutes.
+**New to the library?** Three short tutorials:
+
+1. [Getting started](https://github.com/I2PM/alps.python.api/blob/main/docs/GETTING_STARTED.md): build, save, open, check and walk through a small model (15 minutes)
+2. [Working together](https://github.com/I2PM/alps.python.api/blob/main/docs/WORKING_TOGETHER.md): several people on one model, with files, git or a server
+   (10 minutes)
+3. [Checking and simulating](https://github.com/I2PM/alps.python.api/blob/main/docs/CHECK_AND_SIMULATE.md): find the mistakes in a model from another tool, and how
+   long the process takes (10 minutes)
 
 ## Installing
 
 ```sh
-pip install https://github.com/I2PM/alps.python.api/releases/download/v1.1.1/alps_python_api-1.1.1-py3-none-any.whl
+pip install https://github.com/I2PM/alps.python.api/releases/download/v1.2.0/alps_python_api-1.2.0-py3-none-any.whl
 ```
 
 or, from a clone, `pip install .`. Python 3.10 or later; the dependencies are rdflib and pySHACL.
 
 ## Quick start
 
-A longer introduction, step by step, is [Getting started](https://github.com/I2PM/alps.python.api/blob/main/docs/GETTING_STARTED.md).
+Open a model, change it and save it back:
 
 ```python
-from alps_api import PassDocument, Subject, StateKind, StandardPass
+from alps_api import PassDocument, Subject
 
-doc = PassDocument.load("order-process.owl")      # RDF/XML, JSON-LD, Turtle, N-Triples
+doc = PassDocument.open("order-process.owl")      # RDF/XML, JSON-LD, Turtle, N-Triples
 
 for model in doc.process_models:
     for subject in model.subjects:
-        print(subject.label, subject.kind, subject.is_start_subject)
-        behavior = subject.base_behavior
-        for state in behavior.states:
-            for t in state.outgoing_transitions:
-                print("  ", state.label, t.kind.name, "->", t.target.label, t.message_type, t.partner)
+        print(subject.label, subject.kind.name, "(start)" if subject.is_start_subject else "")
+        for behavior in subject.behaviors:
+            for state in behavior.states:
+                print("  ", state.kind.name, state.label)
 
-shop = doc.element_by_id("Shop", Subject)          # a Subject, or None; without a kind: any element
-state.value("http://www.imi.kit.edu/abstract-pass-ont#hasSimpleSimDurationMeanValue")   # e.g. "PT5M"
-behavior.add_related(StandardPass.hasEndState, state)   # generic links; the inverse is read automatically
+shop = doc.element_by_id("Shop", Subject)         # a Subject, or None; without a kind: any element
+shop.set_label("Laden", "de")
+doc.save()                                        # back to the file it was opened from
+```
 
-# editing: elements are created by what contains them
-from alps_api import StateKind
+Create a new one. Elements are created by what contains them:
+
+```python
+from alps_api import PassDocument, StateKind
+
 doc = PassDocument.create("http://example.org/order")
 layer = doc.create_process_model("OrderProcess").create_layer("Base")
 customer, shop = layer.create_subject("Customer"), layer.create_subject("Shop")
@@ -62,6 +70,16 @@ report = doc.validate()                                 # modelling mistakes and
 print(report.conforms, report.count_by_rule())
 
 doc.save("out.owl")                                     # links in both directions; Links.AS_STATED for exact output
+```
+
+Everything without a typed property, such as SimpleSim values, is read and written by the IRI of its property:
+
+```python
+from alps_api import Alps, StandardPass
+
+send.set_value(Alps.hasSimpleSimDurationMeanValue, "PT5M", "http://www.w3.org/2001/XMLSchema#dayTimeDuration")
+print(send.value(Alps.hasSimpleSimDurationMeanValue))   # PT5M
+print(customer.related(StandardPass.containsBehavior))  # generic links; the inverse is read automatically
 ```
 
 Names follow Python conventions (`subject.base_behavior`, `state.outgoing_transitions`), but the concepts, kinds
@@ -94,22 +112,30 @@ and rules are those of the Java library: what one reads from a model, the other 
   directly, for programs that read a model many times, such as a workflow engine or a simulator. Walking all
   transitions of a model takes microseconds instead of milliseconds. `snap.matching_receives(send)` finds where a
   sent message can be received.
-- A canonical Turtle form for git and a content hash, the same in every PASS library, and a command line to convert
-  and hash models (see below).
+- Models live in files or on a server: `PassDocument.open` and `save()` work the same with a file, a triple store
+  (Apache Jena Fuseki, Oxigraph and others) or any web address, and never overwrite the changes of others.
+- Merging: two edits of one model are combined, collisions reported; also as git's merge driver. A canonical Turtle
+  form keeps git diffs small, and a content hash tells whether two files hold the same model.
+- A command line to convert, compare and merge models without programming (see below).
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
 - Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
+- Safe with models from other people: files made to use up memory or to contact other computers are refused, see
+  [SECURITY.md](https://github.com/I2PM/alps.python.api/blob/main/SECURITY.md).
 
 ## Canonical form, content hash and command line
 
 `RdfFormat.CANONICAL_TURTLE` is Turtle written the same way, byte for byte, by every PASS library (Java, Python,
 TypeScript, C#, Rust): one statement per line, sorted, with fixed prefixes and blank node names computed from their
 content. It is made for git: a change to a model is a change of single lines, and merges rarely conflict for no
-reason. Reading it is reading Turtle; no file extension selects it, so name it when saving.
+reason. Reading it is reading Turtle. `save_as` and `save()` write `.ttl` files in it (see
+[below](#files-and-other-places)); `doc.save(path)` writes ordinary Turtle, unless you name the format.
 `doc.content_hash()` is the lowercase hexadecimal SHA-256 of that form (links in both directions): equal documents
 have equal hashes, whatever file format and statement order they were loaded from, and any change of a statement
 changes it.
 
 ```python
+from alps_api import RdfFormat
+
 doc.save("model.ttl", RdfFormat.CANONICAL_TURTLE)
 print(doc.content_hash())
 ```
@@ -234,10 +260,13 @@ tell git about the driver:
 # .gitattributes in the repository
 *.ttl text eol=lf merge=pass
 
-# once per clone (or in ~/.gitconfig)
+# once per clone (or with --global, once per computer)
 git config merge.pass.name "PASS model merge"
 git config merge.pass.driver "alps merge %O %A %B --path %P"     # or: python -m alps_api merge ...
 ```
+
+Git must find the command: if the library is in a virtual environment, write its full path, with `/` also on Windows
+(such as `C:/pass/.venv/Scripts/alps.exe`).
 
 `git merge` and `git pull` then merge models statement by statement. With conflicts, git marks the file as
 conflicted; the file holds the merged model with both values and lists the conflicts in comments at the top. Fix it in
@@ -248,7 +277,7 @@ locally. The rules are specified in alps.conformance's
 ## SiSi: model check and simulation
 
 `alps_api.sisi` is a port of the SiSi (SimpleSim) model check and time/chance simulation of the ALPS Visio add-in,
-following the Java port (alps-sisi 1.1.1) step by step. For each subject it computes the time of one run of its
+following the Java port (alps-sisi 1.2.0) step by step. For each subject it computes the time of one run of its
 behavior including waiting for messages from others, waiting and billed times, costs, the chances to reach each end
 state, value stream (VSM) times and times per element category, and it reports the modelling problems it finds.
 
@@ -309,13 +338,15 @@ the drawing.
 | `alps_api.document` | `PassDocument`: loading, the raw and the inferred graph, element lookup, saving |
 | `alps_api.location` | `ModelLocation`, `FileLocation`: where a model is stored |
 | `alps_api.http_location` | `HttpLocation`, `Credentials`: models on a server |
+| `alps_api.merge` | `PassMerge`: the three-way merge |
+| `alps_api.cli` | The command `alps` |
 | `alps_api.elements` | The typed views and the kinds |
 | `alps_api.vocab` | `StandardPass`, `Alps`: generated from the ontology files |
 | `alps_api.issues` | Formats, options, load issues and errors |
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
-| `alps_api._inference`, `_validator`, `_http`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_literal_check`, `_literal_lines` | Internal |
+| `alps_api._canonical`, `_inference`, `_validator`, `_http`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_limits`, `_literal_check`, `_literal_lines`, `_recursion` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,
 `doc.graph` adds the inferences) and element objects are thin views on it. The inference is the Java library's rule
@@ -334,11 +365,11 @@ environment variable `ALPS_CONFORMANCE` or next to this project (`../alps.confor
 To compare any folder of models with the reference, for example real models that are not part of the suite:
 
 ```sh
-python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.1.1-all.jar \
-    --sisi alps-sisi-1.1.1.jar path/to/models
+python tools/compare_with_java.py --suite ../alps.conformance --java-api alps-java-api-1.2.0-all.jar \
+    --sisi alps-sisi-1.2.0.jar path/to/models
 ```
 
-On 2026-12-16 all 30 real models compared (the Visio add-in's test models, the reference processes, Text-to-PASS
+On 2026-12-24 all 30 real models compared (the Visio add-in's test models, the reference processes, Text-to-PASS
 output) gave the same results in both libraries, including which files cannot be read.
 
 The rules that are easy to get wrong on another platform are written down in the suite's FORMAT.md and followed
@@ -379,11 +410,11 @@ Requires Python 3.10 or later (developed with 3.14).
   scenarios and the reference's results for them, which every PASS library must reproduce exactly
 - [Standard PASS ontology](https://github.com/I2PM/Standard-PASS-Ontology)
 - [ALPS_ONT](https://github.com/MatthesElstermann/ALPS_ONT), the Abstract Layered PASS ontology
-- The other counterparts with the same features and results, all version 1.1.1:
+- The other counterparts with the same features and results, all version 1.2.0:
   [alps.typescript.api](https://github.com/I2PM/alps.typescript.api) (TypeScript, Node.js and browsers),
   [alps.net.api](https://github.com/I2PM/alps.net.api) (.NET) and
   [alps.rust.api](https://github.com/I2PM/alps.rust.api) (Rust)
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/I2PM/alps.python.api/blob/main/LICENSE).

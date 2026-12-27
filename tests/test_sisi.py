@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -217,6 +218,50 @@ def test_a_behavior_without_start_state_is_reported(clerk) -> None:
     result = run(model)
     assert has(result, "No Start State found in SBD of: Clerk"), result.report()
     assert not result.subject("Clerk").simulated
+
+
+def test_too_many_paths_are_reported_instead_of_using_up_the_memory(clerk) -> None:
+    model, _, sbd = clerk
+    previous = state(sbd, "S0", StateKind.DO, None)
+    for i in range(1, 41):
+        following = state(sbd, f"S{i}", StateKind.DO, None)
+        sbd.create_transition(f"T{i}a", previous, following)
+        sbd.create_transition(f"T{i}b", previous, following)
+        previous = following
+    previous.is_end_state = True
+
+    result = run(model, SiSiSettings().with_max_path_steps(20_000))  # the default takes Python half a minute
+    assert not result.subject("Clerk").simulated
+    assert has(result, "The behavior of Clerk is not simulated: the paths of the model have more than 20000 steps in"
+                       " total"), result.report()
+    assert not has(result, "not in a valid path"), result.report()
+
+
+def test_the_limit_of_path_steps_can_be_changed(clerk) -> None:
+    model, _, sbd = clerk
+    a, b, c = (state(sbd, element_id, StateKind.DO, None) for element_id in "ABC")
+    sbd.create_transition("AB", a, b)
+    sbd.create_transition("BC", b, c)
+    c.is_end_state = True
+    assert SiSiSettings().max_path_steps == 200_000
+    assert not run(model, SiSiSettings().with_max_path_steps(2)).subject("Clerk").simulated
+    assert run(model, SiSiSettings().with_max_path_steps(3)).subject("Clerk").simulated
+
+
+def test_a_path_may_have_500_steps(clerk) -> None:
+    model, _, sbd = clerk
+    previous = state(sbd, "S1", StateKind.DO, None)
+    for i in range(2, 501):
+        following = state(sbd, f"S{i}", StateKind.DO, None)
+        sbd.create_transition(f"T{i}", previous, following)
+        previous = following
+    end = state(sbd, "End", StateKind.DO, None)
+    end.is_end_state = previous.is_end_state = True
+    limit = sys.getrecursionlimit()
+    assert run(model).subject("Clerk").simulated
+    assert sys.getrecursionlimit() == limit
+    sbd.create_transition("T501", previous, end)
+    assert has(run(model), "a path has more than 500 steps")
 
 
 def test_durations_are_read_leniently() -> None:

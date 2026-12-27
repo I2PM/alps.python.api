@@ -23,6 +23,10 @@ class SiSiSettings:
     """Min and max of a state are those of its shortest and longest path, instead of chance-weighted averages."""
     warning_level_for_path_chances: float = 0.9
     """Report a subject whose chances to reach an end state add up to less."""
+    max_path_steps: int = 200_000
+    """How many steps (states as visited on one path) all paths of a run may have together. Their number can double with
+    every choice, so without a limit a small model could use up the memory; a behavior beyond the limit is reported and
+    not simulated. The largest real models known need about 16,000 at depth 5."""
 
     def with_max_recursion_depth(self, depth: int) -> SiSiSettings:
         return replace(self, max_recursion_depth=depth)
@@ -35,6 +39,10 @@ class SiSiSettings:
 
     def with_absolute_min_max(self, absolute: bool) -> SiSiSettings:
         return replace(self, use_absolute_min_max=absolute)
+
+    def with_max_path_steps(self, steps: int) -> SiSiSettings:
+        """These settings with another limit of path steps; more need more memory and time."""
+        return replace(self, max_path_steps=steps)
 
 
 @dataclass(frozen=True)

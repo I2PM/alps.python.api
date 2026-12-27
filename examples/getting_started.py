@@ -54,7 +54,7 @@ def main(folder: Path) -> None:
     # [/save]
 
     # [read]
-    loaded = PassDocument.load(folder / "order-process.owl")
+    loaded = PassDocument.open(folder / "order-process.owl")
     for m in loaded.process_models:
         for subject in m.subjects:
             print(f"Subject {subject.label or '?'}"
@@ -93,7 +93,7 @@ def main(folder: Path) -> None:
     shop_sbd.create_transition("StockChecked", check_stock, send_delivery_state)
     report = loaded.validate()
     print(f"conforms: {str(report.conforms).lower()}, issues: {len(report.issues)}")
-    loaded.save(folder / "order-process.owl")
+    loaded.save()      # back to the file it was opened from
     # [/fix]
 
     # [snapshot]

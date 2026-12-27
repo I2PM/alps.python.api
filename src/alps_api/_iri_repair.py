@@ -10,18 +10,22 @@ from __future__ import annotations
 import bisect
 import codecs
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 
-from . import _java_charsets
+from . import _java_charsets, _limits
 from .issues import LoadIssue, LoadIssueKind
 
 RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 
 _RDF_PREFIX = re.compile(r"xmlns:([\w.-]+)\s*=\s*([\"'])(?:" + re.escape(RDF_NS) + r"|&rdf;)\2")
-_ENTITY = re.compile(r"<!ENTITY\s+[\w.-]+\s+([\"'])(.*?)\1\s*>", re.DOTALL)
+_ENTITY = re.compile(r"<!ENTITY\s+[^\s\"'<>&;%]+\s+(?:\"([^\"]*)\"|'([^']*)')\s*>", re.ASCII)
+# after a space: an attribute that may hold an IRI (for the prefixes of RDF, see _iri_attributes), up to its value
+_IRI_ATTRIBUTE = re.compile(
+    r"(?<=\s)([\w.-]+:(?:about|resource|ID|datatype)|xml:base|xmlns(?::[\w.-]+)?)\s*=\s*([\"'])")
 _XML_ENCODING = re.compile(r"^<\?xml[^>]*encoding\s*=\s*[\"']([\w.:-]+)[\"']", re.ASCII)  # \w as in Java
-_REFERENCE = re.compile(r"#?[\w.:-]+")
+_REFERENCE = re.compile(r"&#?[\w.:-]+;", re.ASCII)
 
 #: Characters that are never allowed in an IRI (except brackets in an IPv6 host).
 _FORBIDDEN = set(" \t\r\n[]{}|\\^`\"<>")
@@ -80,10 +84,10 @@ def encode(iri: str) -> str:
     while i < len(iri):
         c = iri[i]
         if c == "&":
-            semi = iri.find(";", i)
-            if semi > i and _REFERENCE.fullmatch(iri[i + 1:semi]):
-                out.append(iri[i:semi + 1])  # &entity; or &#123;
-                i = semi + 1
+            reference = _REFERENCE.match(iri, i)
+            if reference is not None:
+                out.append(reference.group())  # &entity; or &#123;
+                i = reference.end()
                 continue
         in_ipv6_host = host[0] <= i < host[1]
         if c == "%" and not (i + 2 < len(iri) and _is_hex(iri[i + 1]) and _is_hex(iri[i + 2])):
@@ -100,12 +104,13 @@ def scan_rdf_xml(text: str, repair: bool) -> ScanResult:
     """Scans RDF/XML text for invalid IRIs.
 
     With ``repair`` the result holds the repaired text and IRI_REPAIRED issues; without, the text is unchanged and
-    the issues are IRI_INVALID (strict mode).
+    the issues are IRI_INVALID (strict mode). Raises ValueError for a document type declaration that does not end.
     """
-    attributes = _iri_attribute_pattern(_rdf_prefixes(text))
     # spans: (start, end, inside an <!ENTITY> definition)
-    spans = [(m.start(3), m.end(3), False) for m in attributes.finditer(text)]
-    spans += [(m.start(2), m.end(2), True) for m in _ENTITY.finditer(text)]
+    spans = [(start, end, False) for start, end in _iri_attributes(text, _rdf_prefixes(text))]
+    dtd = _limits.doctype(text)
+    if dtd is not None:
+        spans += [(*m.span(m.lastindex or 0), True) for m in _ENTITY.finditer(text, dtd.start, dtd.end)]
     spans.sort()
 
     line_starts = [0] + [i + 1 for i, ch in enumerate(text) if ch == "\n"]
@@ -138,11 +143,20 @@ def _rdf_prefixes(text: str) -> set[str]:
     return {"rdf"} | {m.group(1) for m in _RDF_PREFIX.finditer(text)}
 
 
-def _iri_attribute_pattern(prefixes: set[str]) -> re.Pattern[str]:
-    """Group 3 is the attribute value."""
-    names = "(?:" + "|".join(re.escape(p) for p in sorted(prefixes)) + r"):(?:about|resource|ID|datatype)" \
-        + r"|xml:base|xmlns(?::[\w.-]+)?"
-    return re.compile(r"(?<=\s)(" + names + r")\s*=\s*([\"'])(.*?)\2", re.DOTALL)
+def _iri_attributes(text: str, prefixes: set[str]) -> Iterator[tuple[int, int]]:
+    """Start and end of the attribute values that hold IRIs. The prefixes are looked up, not made part of a pattern: a
+    document may declare thousands of them."""
+    pos = 0
+    while (m := _IRI_ATTRIBUTE.search(text, pos)) is not None:
+        name = m[1]
+        prefix, _, _ = name.partition(":")
+        if prefix in prefixes or prefix == "xmlns" or name == "xml:base":
+            end = text.find(m[2], m.end())
+            if end >= 0:
+                yield m.end(), end
+                pos = end + 1
+                continue
+        pos = m.start() + 1
 
 
 def _ipv6_host_range(iri: str) -> tuple[int, int]:

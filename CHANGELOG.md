@@ -1,42 +1,70 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-27)
 
-- New: `RdfFormat.CANONICAL_TURTLE`, a Turtle form for git that every PASS library writes byte for byte the same:
-  one statement per line, sorted, fixed prefixes, blank node names computed from their content (alps.conformance
-  FORMAT.md, `canonical.ttl`). Reading it is reading Turtle; no file extension selects it:
-  `doc.save(path, RdfFormat.CANONICAL_TURTLE)`. A document whose blank nodes do not form trees, or with a language
-  tag that Turtle cannot write (such as `en_US` from RDF/XML), cannot be written in this form (`ValueError`); other
-  formats still work.
-- Saving as RDF/XML is refused, as by Jena, if an IRI or literal holds a character XML 1.0 does not allow
-  (U+0000–U+0008, U+000B, U+000C, U+000E–U+001F, U+FFFE, U+FFFF); such files are not well-formed XML.
-  The other formats still write them.
-- New: `doc.content_hash()`, the lowercase hexadecimal SHA-256 of the canonical form with links in both directions:
-  the same for equal documents in every library and file format.
-- New: a command line, `alps convert IN OUT [--format F] [--links-as-stated]` and `alps hash FILE...` (also
-  `python -m alps_api ...`), with the same commands, usage text and exit codes as alps.java.api's.
-- New: `PassDocument.open(location)` opens a model from where it is stored and `doc.save()` writes it back, but never
-  over a change by someone else (`ConcurrentChangeError`); `doc.merge_with_stored()` combines both versions,
+Several people can work on one model now: models are opened from files or servers and saved back without overwriting
+the changes of others, merged, and kept in git. Released together with the libraries for Java, TypeScript, .NET and
+Rust, which give the same results.
+
+New:
+
+- `PassDocument.open(location)` opens a model from where it is stored and `doc.save()` writes it back, but never over a
+  change by someone else (`ConcurrentChangeError`); `doc.merge_with_stored()` combines both versions,
   `doc.save_as(location)` moves the document, `doc.location` and `doc.has_unsaved_changes` tell its state.
   `ModelLocation` stands for the place: files (`FileLocation`), servers (`HttpLocation`), or own kinds of storage by
   implementing it.
-- New: models on a server. `PassDocument.open("https://...")` works with triple stores that speak the SPARQL 1.1 Graph
-  Store Protocol (tested with Apache Jena Fuseki and Oxigraph) and with model files at any web address; `HttpLocation`
-  takes `Credentials` for servers with a login. It uses the standard library only.
-- Fix: `set_value` keeps a typed value as given, as loading and the other PASS libraries do; rdflib turned `007` into
-  `7` and `PT0H30M` into `PT30M`.
-- New: `PassMerge.three_way(base, ours, theirs)`, a three-way merge of PASS models with conflicts (`VALUE`,
-  `DELETED`, `INVALID`), and the command `merge`, usable as git's merge driver (see the README).
+- Models on a server: `PassDocument.open("https://...")` works with triple stores that speak the SPARQL 1.1 Graph Store
+  Protocol (tested with Apache Jena Fuseki and Oxigraph) and with model files at any web address. `HttpLocation` takes
+  `Credentials` for servers with a login. It uses the standard library only.
+- `PassMerge.three_way(base, ours, theirs)`, a three-way merge of PASS models that reports conflicts (`VALUE`,
+  `DELETED`, `INVALID`).
+- `RdfFormat.CANONICAL_TURTLE`, a Turtle form for git that every PASS library writes byte for byte the same: one
+  statement per line, sorted, fixed prefixes, blank node names computed from their content (alps.conformance FORMAT.md,
+  `canonical.ttl`). `save_as` and `save()` write `.ttl` files in it; `doc.save(path)` writes ordinary Turtle unless the
+  format is named: `doc.save(path, RdfFormat.CANONICAL_TURTLE)`. A document whose blank nodes do not form trees, or
+  with a language tag that Turtle cannot write (such as `en_US` from RDF/XML), cannot be written in this form
+  (`ValueError`); other formats still work.
+- `doc.content_hash()`, the lowercase hexadecimal SHA-256 of the canonical form with links in both directions: the same
+  for equal documents in every library and file format.
+- A command line, `alps` (also `python -m alps_api`): `convert` between all formats, `hash`, and `merge`, which works as
+  git's merge driver (see the README). Commands, usage text and exit codes are those of alps.java.api.
+- `doc.element_by_id(id, Subject)` finds an element of a given kind by its ID; a type checker sees `Subject | None`.
+- A `priority` setter on behaviors and transitions.
+- Three tutorials: [Getting started](docs/GETTING_STARTED.md), [Working together](docs/WORKING_TOGETHER.md) and
+  [Checking and simulating](docs/CHECK_AND_SIMULATE.md). Tests keep their code and output up to date.
+
+Changed:
+
+- New layers and behaviors get a priority number, as the PASS tools write it: layers 1, 2, ... in the order they are
+  created in a process model (the highest existing number + 1), behaviors 1. Validation no longer reports
+  `layer-priority` and `behavior-priority` for models built with the library.
+- Saving as RDF/XML is refused, as by Jena, if an IRI or literal holds a character XML 1.0 does not allow
+  (U+0000–U+0008, U+000B, U+000C, U+000E–U+001F, U+FFFE, U+FFFF); such files are not well-formed XML. The other
+  formats still write them.
 - Lists of elements are sorted by IRI comparing UTF-16 code units, as in Java and the other PASS libraries; they were
   sorted by code points, which differs only for IRIs with characters above U+FFFF. `element_by_id` picks the same
   element as Java when several share an ID.
-- New: [Getting started](docs/GETTING_STARTED.md), a tutorial whose program and output a test keeps up to date.
-- New: `doc.element_by_id(id, Subject)` finds an element of a given kind by its ID; a type checker sees
-  `Subject | None`.
-- New layers and behaviors get a priority number, as the PASS tools write it: layers 1, 2, ... in the order they are
-  created in a process model (the highest existing number + 1), behaviors 1. Validation no longer reports
-  `layer-priority` and `behavior-priority` for models built with the library. New: a `priority` setter on behaviors
-  and transitions.
+
+Fixed:
+
+- `set_value` keeps a typed value as given, as loading and the other PASS libraries do; rdflib turned `007` into `7`
+  and `PT0H30M` into `PT30M`.
+
+Security (see [SECURITY.md](SECURITY.md); the same in all PASS libraries):
+
+- JSON-LD that refers to an external context is refused by default, because loading it contacts an address the document
+  chooses. `allow_remote_contexts=True` (for `load`, `loads` and `open`) allows it.
+- Limits for files made to do harm: how much XML entities may add, how deep a document may be nested, and how many path
+  steps SiSi calculates (`SiSiSettings.max_path_steps`). References to external or undefined XML entities make a
+  document unreadable; they used to be left out silently.
+- Broken JSON-LD raises `UnreadableDocumentError` like other unreadable files; it was a `JSONDecodeError`, or a
+  `RecursionError` for deep nesting.
+- Fix: the canonical form and the content hash ran out of stack for blank nodes nested hundreds of levels deep.
+- Fix: loading took minutes for files with tens of thousands of different invalid IRIs or RDF prefixes, or with deeply
+  nested HTML in a value.
+- Fix: SiSi ran out of stack for subjects that extend each other in a circle.
+- SiSi can run in several threads at the same time; the end of one run could lower the recursion limit of another.
+- SiSi's CSV files: texts that a spreadsheet would run as a formula start with an apostrophe.
 
 ## 1.1.1 (2026-12-16)
 
