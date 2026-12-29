@@ -632,6 +632,11 @@ class Subject(PassElement):
         return self._union(self.incoming_message_exchanges, self.outgoing_message_exchanges)
 
 
+def _is_extension(s: Subject) -> bool:
+    return (s.kind in (SubjectKind.EXTENSION, SubjectKind.GUARD_EXTENSION, SubjectKind.MACRO_EXTENSION)
+            or s.extended_subject is not None)
+
+
 class SubjectBehavior(PassElement):
     __slots__ = ()
 
@@ -644,10 +649,20 @@ class SubjectBehavior(PassElement):
 
     @property
     def subject(self) -> Subject | None:
-        found = self._union(self._objects(_u(_SP.belongsTo), Subject),
-                            self._subjects_with(_u(_SP.containsBehavior), Subject),
-                            self._subjects_with(_u(_SP.containsBaseBehavior), Subject))
-        return found[0] if found else None
+        """The subject this behavior belongs to. Tools also list the behavior of an extension in the subject it extends,
+        for tools that only know standard PASS: it belongs to the extension then."""
+        owners = self._owners()
+        if len(owners) < 2:
+            return owners[0] if owners else None
+        extended = [e for s in owners if (e := s.extended_subject) is not None and e != s]
+        outermost = [s for s in owners if s not in extended] or owners  # or: subjects extending each other
+        return next((s for s in outermost if _is_extension(s)), outermost[0])
+
+    def _owners(self) -> list[Subject]:
+        """All subjects that list this behavior: an extension and the subject it extends may both do."""
+        return list(self._union(self._objects(_u(_SP.belongsTo), Subject),
+                                self._subjects_with(_u(_SP.containsBehavior), Subject),
+                                self._subjects_with(_u(_SP.containsBaseBehavior), Subject)))
 
     @property
     def priority(self) -> int | None:
@@ -865,6 +880,11 @@ class TransitionCondition(PassElement):
         return send if send is not None else self._integer(_u(_SP.hasMultiReceiveUpperBound))
 
 
+def _find_exchange(sender: Subject, receiver: Subject, message: MessageSpecification) -> MessageExchange | None:
+    return next((e for e in sender.outgoing_message_exchanges
+                 if e.receiver == receiver and e.message_type == message), None)
+
+
 class Transition(PassElement):
     __slots__ = ()
 
@@ -962,9 +982,12 @@ class Transition(PassElement):
         behavior = self.behavior
         own = behavior.subject if behavior else None
         exchange = None
-        if own is not None and partner is not None and message is not None:
-            sender, receiver = (own, partner) if send else (partner, own)
-            exchange = self._find_or_create_exchange(sender, receiver, message)
+        if behavior is not None and own is not None and partner is not None and message is not None:
+            # a message exchange of another subject listing the behavior (the extended one) serves as well
+            for s in [own, *behavior._owners()]:
+                exchange = exchange or _find_exchange(*((s, partner) if send else (partner, s)), message)
+            if exchange is None:
+                exchange = self._create_exchange(*((own, partner) if send else (partner, own)), message)
         condition._set_link(_u(_SP.requiresPerformedMessageExchange), exchange)
 
     def set_timeout(self, timeout: timedelta) -> None:
@@ -986,11 +1009,7 @@ class Transition(PassElement):
             behavior._link(_u(_SP.contains), condition)
         return self._doc._view(condition.node)
 
-    def _find_or_create_exchange(self, sender: Subject, receiver: Subject,
-                                 message: MessageSpecification) -> MessageExchange:
-        for e in sender.outgoing_message_exchanges:
-            if e.receiver == receiver and e.message_type == message:
-                return e
+    def _create_exchange(self, sender: Subject, receiver: Subject, message: MessageSpecification) -> MessageExchange:
         # create it where the sending subject lives, preferring its layer over the whole model
         containers = sorted(sender.containers, key=lambda c: not isinstance(c, ModelLayer))
         home = next((c for c in containers if isinstance(c, InteractionContainer)), None)

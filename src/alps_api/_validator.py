@@ -321,18 +321,18 @@ class Validator:
         transitions = self.doc.elements(Transition)
         sends = [t for t in transitions if t.kind is TransitionKind.SEND]
         receives = [t for t in transitions if t.kind is TransitionKind.RECEIVE]
-        sent = {c for c in map(_communication, sends) if c}
-        received = {c for c in map(_communication, receives) if c}
+        sent = {c for t in sends for c in _communications(t)}
+        received = {c for t in receives for c in _communications(t)}
 
         for t in sends:
             c = _communication(t)
-            if c and c.partner.behaviors and not _matches(c.partner, c.subject, c.message, received):
+            if c and c.partner.behaviors and not _matched(t, received):
                 self.report(Check.INTERACTION, "send-without-receive", Severity.WARNING, t,
                             f"sends {self.describe(c.message)} to {self.describe(c.partner)}, whose behaviors never"
                             f" receive it from {self.describe(c.subject)}")
         for t in receives:
             c = _communication(t)
-            if c and c.partner.behaviors and not _matches(c.partner, c.subject, c.message, sent):
+            if c and c.partner.behaviors and not _matched(t, sent):
                 self.report(Check.INTERACTION, "receive-without-send", Severity.WARNING, t,
                             f"receives {self.describe(c.message)} from {self.describe(c.partner)}, whose behaviors"
                             f" never send it to {self.describe(c.subject)}")
@@ -391,6 +391,20 @@ def _communication(t: Transition) -> _Communication | None:
     if subject is None or partner is None or message is None:
         return None
     return _Communication(subject, partner, message)
+
+
+def _communications(t: Transition) -> list[_Communication]:
+    """The same for every subject that lists the behavior: an extension and the subject it extends may both do."""
+    behavior, partner, message = t.behavior, t.partner, t.message_type
+    if behavior is None or partner is None or message is None:
+        return []
+    return [_Communication(s, partner, message) for s in behavior._owners()]
+
+
+def _matched(t: Transition, communications: set[_Communication]) -> bool:
+    """Whether the partner of a transition has a transition for the same message with one of the transition's
+    subjects."""
+    return any(_matches(c.partner, c.subject, c.message, communications) for c in _communications(t))
 
 
 def _matches(subject: Subject, partner: Subject, message: MessageSpecification,

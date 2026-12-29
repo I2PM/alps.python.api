@@ -9,8 +9,10 @@ import pytest
 from test_editing import created
 
 from alps_api import (
+    BehaviorKind,
     PassDocument,
     ProcessSnapshot,
+    StandardPass,
     StateKind,
     StateSnapshot,
     SubjectKind,
@@ -102,3 +104,26 @@ def test_labels_sorted_by_tag_independent_of_order() -> None:
         assert s.labels == {"de": "a", "en-GB": "y", "fr": "z"}
         assert list(s.labels) == ["de", "en-GB", "fr"]
         assert s.label == "y"
+
+
+@pytest.mark.parametrize("name", ["A_Guard", "Z_Guard"])  # sorted before and after the shop
+def test_behaviors_listed_twice_belong_to_the_extension(name: str) -> None:
+    doc = created()
+    model = doc.process_models[0]
+    shop, customer, order = (doc.element_by_id(i) for i in ("Shop", "Customer", "Order"))
+    guard = model.create_subject(name, SubjectKind.GUARD_EXTENSION)
+    guard.extended_subject = shop
+    behavior = guard.create_behavior("SBD_Guard", BehaviorKind.GUARD)
+    shop.add_related(StandardPass.containsBehavior, behavior)
+    assert behavior.subject == guard
+    assert behavior in shop.behaviors
+
+    end = behavior.create_state("GuardEnd", StateKind.DO)
+    receive = behavior.create_transition("GuardReceive", behavior.create_state("GuardWait", StateKind.RECEIVE), end)
+    exchanges = len(model.message_exchanges)
+    receive.set_message(customer, order)
+    assert len(model.message_exchanges) == exchanges  # the exchange with the shop serves the guard too
+
+    snap = model.snapshot()
+    (send,) = snap.matching_sends(snap.element(receive.iri))
+    assert len(snap.matching_receives(send)) == 2

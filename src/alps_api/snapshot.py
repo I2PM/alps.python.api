@@ -187,13 +187,15 @@ class SubjectSnapshot(ElementSnapshot):
 
 
 class SubjectBehaviorSnapshot(ElementSnapshot):
-    __slots__ = ("_kind", "_priority", "_subject", "_states", "_transitions", "_initial", "_ends")
+    __slots__ = ("_kind", "_priority", "_subject", "_owners", "_states", "_transitions", "_initial", "_ends")
 
     def __init__(self, source: SubjectBehavior):
         super().__init__(source)
         self._kind = source.kind
         self._priority = source.priority
         self._subject: SubjectSnapshot | None = None
+        # all subjects that list the behavior: an extension and the subject it extends may both do
+        self._owners: tuple[SubjectSnapshot, ...] = ()
         self._states: tuple[StateSnapshot, ...] = ()
         self._transitions: tuple[TransitionSnapshot, ...] = ()
         self._initial: StateSnapshot | None = None
@@ -205,7 +207,7 @@ class SubjectBehaviorSnapshot(ElementSnapshot):
 
     @property
     def subject(self) -> SubjectSnapshot | None:
-        """The subject the behavior belongs to."""
+        """The subject the behavior belongs to (the extension, if the subject it extends lists the behavior too)."""
         return self._subject
 
     @property
@@ -557,12 +559,12 @@ class ProcessSnapshot:
         return self._counterparts(receive, lambda t: t.is_send)
 
     def _counterparts(self, t: TransitionSnapshot, kind) -> tuple[TransitionSnapshot, ...]:
-        own = t.behavior.subject if t.behavior is not None else None
-        if t.partner is None or t.message_type is None or own is None:
+        own = t.behavior._owners if t.behavior is not None else ()
+        if t.partner is None or t.message_type is None or not own:
             return ()
         return tuple(other for b in t.partner.behaviors for other in b.transitions
                      if kind(other) and other.message_type == t.message_type
-                     and (other.partner is None or _same(other.partner, own)))
+                     and (other.partner is None or any(_same(other.partner, s) for s in own)))
 
     def __repr__(self) -> str:
         return f"ProcessSnapshot {self._id or self._iri} ({len(self._subjects)} subjects, {len(self)} elements)"
@@ -599,6 +601,8 @@ class _Builder:
             if snap is None:
                 continue
             snap._behaviors = self.all(s.behaviors, self.behaviors)
+            for b in snap._behaviors:
+                b._owners += (snap,)
             snap._base = self.one(s.base_behavior, self.behaviors)
             snap._incoming = self.all(s.incoming_message_exchanges, self.exchanges)
             snap._outgoing = self.all(s.outgoing_message_exchanges, self.exchanges)

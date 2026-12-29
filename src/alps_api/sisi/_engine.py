@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from enum import Enum
 
-from ..elements import StateKind, SubjectKind, TransitionKind
+from ..elements import BehaviorKind, StateKind, SubjectKind, TransitionKind
 from ..snapshot import (
     ElementSnapshot,
     MessageSpecificationSnapshot,
@@ -1570,9 +1570,9 @@ class SubjectRun:
                                          if x.message_type is not None))
         received_in_sid = list(dict.fromkeys(name_of(x.message_type) for x in self.subject.incoming_message_exchanges
                                              if x.message_type is not None))
-        sent_in_sbd: set[str] = set()
-        received_in_sbd: set[str] = set()
-        self._collect_messages_in_sbd(sent_in_sbd, received_in_sbd, set())
+        sent_in_sbd = set(self.messages_sent_in_sbd)
+        received_in_sbd = set(self.messages_received_in_sbd)
+        self._collect_messages(self.behavior, sent_in_sbd, received_in_sbd, set())
         for m in sent_in_sid:
             if m not in sent_in_sbd:
                 self.finding(Severity.WARNING, None, f"The message > {m} < is defined to be send in the SID but never"
@@ -1582,14 +1582,21 @@ class SubjectRun:
                 self.finding(Severity.WARNING, None, f"The message > {m} < is defined to be received in the SID but"
                              " never received in SBD")
 
-    def _collect_messages_in_sbd(self, sent: set[str], received: set[str], seen: set[int]) -> None:
+    def _collect_messages(self, simulated: SubjectBehaviorSnapshot | None, sent: set[str], received: set[str],
+                          seen: set[int]) -> None:
+        """The messages sent and received in the behaviors of this subject except the simulated one (guards and macros,
+        for example) and in those of the subjects extending it, read from the model: they may not be simulated yet, or
+        never."""
         if id(self) in seen:
             return
         seen.add(id(self))
+        for b in self.subject.behaviors:
+            if b == simulated:
+                continue
+            sent.update(name_of(t.message_type) for t in b.transitions if t.is_send)
+            received.update(name_of(t.message_type) for t in b.transitions if t.is_receive)
         for e in self.extending_subjects:
-            e._collect_messages_in_sbd(sent, received, seen)
-        sent.update(self.messages_sent_in_sbd)
-        received.update(self.messages_received_in_sbd)
+            e._collect_messages(None, sent, received, seen)
 
     # ------------------------------------------------------------------ registering paths
 
@@ -2153,6 +2160,14 @@ class Simulation:
                 s.finding(Severity.NOTE, None, f"Note: {s.name} is an extension behavior. It is checked from all its"
                           " entry points (state extensions with outgoing transitions), but its runtime is not"
                           " meaningful. For a simulation, change the base behavior instead.")
+            if s.subject.kind is SubjectKind.GUARD_EXTENSION:
+                continue
+            for b in s.subject.behaviors:
+                # guards of a guard extension are reported there, even if the extended subject lists them too
+                if b.kind is BehaviorKind.GUARD and b.subject == s.subject:
+                    guard_found = True
+                    s.finding(Severity.NOTE, None, f"Note: {name_of(b)} is a guard behavior of {s.name}. Its runtime is"
+                              " not part of the runtime of the subject.")
         if guard_found:
             self.report(Severity.WARNING, "", "", "Warning: the model contains guard behaviors (interrupts"
                         " at an unknown point in time). SimpleSim does not consider them in the runtimes -"
