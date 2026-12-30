@@ -700,16 +700,16 @@ class Alps:
     SystemInterfaceSubject = NS + "SystemInterfaceSubject"
 
     TriggerDoTransition = NS + "TriggerDoTransition"
-    """A MUST-COME-BEFORE B AND IF A THAN B MUST COME An abstract transition Arc, that denotes that a target state must also be visited IF the origin State was executed."""
+    """IF A THEN B MUST COME An abstract transition arc that denotes that the target state or state group must also be visited IF the origin state or state group was executed."""
 
     TriggerPOLTransition = NS + "TriggerPOLTransition"
     """Declarative (ALPS) POL transition with the meaning of a TriggerTransitionType, applied to the lifecycle of the object: if the object was in the source state, it must also reach the target state; be..."""
 
     TriggerReceiveTransition = NS + "TriggerReceiveTransition"
-    """A MUST-COME-BEFORE B AND IF A THAN B MUST COME An abstract receive transition arc, that denotes that a target state must also be visited IF the origin State was executed."""
+    """IF A THEN B MUST COME An abstract receive transition arc that denotes that the target state or state group must also be visited IF the origin state or state group was executed."""
 
     TriggerSendTransition = NS + "TriggerSendTransition"
-    """A MUST-COME-BEFORE B AND IF A THAN B MUST COME An abstract send transition arc, that denotes that a target state must also be visited IF the origin State was executed."""
+    """IF A THEN B MUST COME An abstract send transition arc that denotes that the target state or state group must also be visited IF the origin state or state group was executed."""
 
     TriggerTransitionType = NS + "TriggerTransitionType"
 
@@ -771,6 +771,9 @@ class Alps:
     # ---------------------------------------------------------------- Datatype properties
 
     abstractLayerDataPropertie = NS + "abstractLayerDataPropertie"
+
+    additionalGuardsAllowed = NS + "additionalGuardsAllowed"
+    """Denotes whether an implementing model may add guards that can interrupt the implementation of this state, behavior or subject."""
 
     ALPSDataProperty = NS + "ALPSDataProperty"
 
