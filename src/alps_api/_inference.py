@@ -19,7 +19,7 @@ from rdflib.term import Node
 
 ONTOLOGY_FILES = {
     "standard_PASS_ont_v_1.1.0.owl": "http://www.i2pm.net/standard-pass-ont",
-    "ALPS_ont_v_0.9.0.owl": "http://www.imi.kit.edu/abstract-pass-ont",
+    "ALPS_ont_v_0.9.1.owl": "http://www.imi.kit.edu/abstract-pass-ont",
 }
 
 _HIERARCHY = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
@@ -27,7 +27,7 @@ _HIERARCHY = (RDFS.subClassOf, RDFS.subPropertyOf, OWL.inverseOf)
 
 @lru_cache(maxsize=1)
 def schema() -> Graph:
-    """The bundled Standard PASS 1.1.0 and ALPS 0.9.0 ontologies in one graph (read once)."""
+    """The bundled Standard PASS 1.1.0 and ALPS 0.9.1 ontologies in one graph (read once)."""
     graph = Graph()
     package = resources.files("alps_api") / "resources"
     for file_name, iri in ONTOLOGY_FILES.items():

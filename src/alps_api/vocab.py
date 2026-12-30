@@ -522,7 +522,7 @@ class StandardPass:
 
 
 class Alps:
-    """IRIs of the Abstract Layered PASS (ALPS) ontology (ALPS_ont_v_0.9.0.owl)."""
+    """IRIs of the Abstract Layered PASS (ALPS) ontology (ALPS_ont_v_0.9.1.owl)."""
 
     NS = "http://www.imi.kit.edu/abstract-pass-ont#"
     """Namespace IRI."""
@@ -592,6 +592,12 @@ class Alps:
     DataConditionPOLTransition = NS + "DataConditionPOLTransition"
     """DC transition: when the data of the object meets the conditions, the object counts as being in the target state and its rules apply."""
 
+    DeadlineTimerTransition = NS + "DeadlineTimerTransition"
+    """A time transition that fires when a point in time (a deadline: date, optionally with time) is reached, independent of when the state it leaves was entered."""
+
+    DeadlineTimerTransitionCondition = NS + "DeadlineTimerTransitionCondition"
+    """The condition of a deadline timer transition: the deadline (hasDeadline) is reached."""
+
     DefinedPOLState = NS + "DefinedPOLState"
     """An explicitly defined, named POL state."""
 
@@ -633,6 +639,9 @@ class Alps:
 
     GuardReceiveState = NS + "GuardReceiveState"
     """A guard receive is a special receive state on an extension-(guard)-layer with higher priority."""
+
+    InactiveGuardTriggerHandlingStrategy = NS + "InactiveGuardTriggerHandlingStrategy"
+    """How a guard behavior that guards only individual states handles a message that would trigger it (the message of its guard receive state) while the subject is in a state that the guard does not guard."""
 
     InitialPOLState = NS + "InitialPOLState"
     """The state in which the lifecycle of an object begins (one per lifecycle)."""
@@ -680,6 +689,9 @@ class Alps:
 
     PrecedenceTransitionType = NS + "PrecedenceTransitionType"
 
+    RuntimeDeterminedTimeTransitionCondition = NS + "RuntimeDeterminedTimeTransitionCondition"
+    """A time transition condition whose time value (duration, frequency or deadline) is not fixed in the model but determined at runtime, e.g."""
+
     Simple2DVisualizationPathPoint = NS + "Simple2DVisualizationPathPoint"
 
     Simple2DVisualizationPoint = NS + "Simple2DVisualizationPoint"
@@ -703,7 +715,7 @@ class Alps:
     """IF A THEN B MUST COME An abstract transition arc that denotes that the target state or state group must also be visited IF the origin state or state group was executed."""
 
     TriggerPOLTransition = NS + "TriggerPOLTransition"
-    """Declarative (ALPS) POL transition with the meaning of a TriggerTransitionType, applied to the lifecycle of the object: if the object was in the source state, it must also reach the target state; be..."""
+    """Declarative (ALPS) POL transition with the meaning of a TriggerTransitionType, applied to the lifecycle of the object: if the object was in the source state, it must also reach the target state."""
 
     TriggerReceiveTransition = NS + "TriggerReceiveTransition"
     """IF A THEN B MUST COME An abstract receive transition arc that denotes that the target state or state group must also be visited IF the origin state or state group was executed."""
@@ -730,6 +742,9 @@ class Alps:
     hasCommunicationChannel = NS + "hasCommunicationChannel"
 
     hasCommunicationRestriction = NS + "hasCommunicationRestriction"
+
+    hasInactiveGuardTriggerHandling = NS + "hasInactiveGuardTriggerHandling"
+    """For a guard behavior that guards only individual states (guardsState instead of guardsBehavior): what happens to a message that would trigger the guard while the subject is in a state that the guar..."""
 
     hasIncomingPOLTransition = NS + "hasIncomingPOLTransition"
 
@@ -791,6 +806,9 @@ class Alps:
     hasDataUnit = NS + "hasDataUnit"
     """The unit of a numeric data field (e.g."""
 
+    hasDeadline = NS + "hasDeadline"
+    """The point in time at which a deadline timer transition fires: a date (xsd:date) or a date with a time (xsd:dateTime)."""
+
     hasDefaultValue = NS + "hasDefaultValue"
     """The default value of a data field, typed with the datatype of the field (therefore no range)."""
 
@@ -811,6 +829,9 @@ class Alps:
     hasRelative2D_PosY = NS + "hasRelative2D_PosY"
 
     hasRelative2D_Width = NS + "hasRelative2D_Width"
+
+    hasRuntimeTimeValue = NS + "hasRuntimeTimeValue"
+    """Name or description of the runtime value that determines the duration, frequency or deadline of a time transition, e.g."""
 
     hasSimpleRelative2DVisualisationDataProperty = NS + "hasSimpleRelative2DVisualisationDataProperty"
     """The simple 2d information is meant only as a bare minimum to arange subject and states on 2D plain in relative/normalized values [0.0<value<1]"""
@@ -889,3 +910,11 @@ class Alps:
 
     testsElementCount = NS + "testsElementCount"
     """True if the unary test applies to the number of elements of a list data field (count(field)) instead of its value."""
+
+    # ---------------------------------------------------------------- Named individuals
+
+    InactiveGuardTriggerHandling_Drop = NS + "InactiveGuardTriggerHandling-Drop"
+    """A message that would trigger the guard while it is inactive is discarded."""
+
+    InactiveGuardTriggerHandling_Keep = NS + "InactiveGuardTriggerHandling-Keep"
+    """A message that would trigger the guard while it is inactive stays in the input pool and triggers the guard as soon as the subject is in a guarded state again."""

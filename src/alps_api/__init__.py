@@ -1,6 +1,6 @@
 """alps-python-api: load, inspect, edit and save subject-oriented process models (PASS).
 
-Models follow the Standard PASS 1.1.0 and ALPS 0.9.0 ontologies, which are bundled. Start with
+Models follow the Standard PASS 1.1.0 and ALPS 0.9.1 ontologies, which are bundled. Start with
 ``PassDocument.load(path)``, or with ``PassDocument.open(location)`` to save the model back where it is stored.
 """
 

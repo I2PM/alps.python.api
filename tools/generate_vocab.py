@@ -24,7 +24,7 @@ OUTPUT = ROOT / "src" / "alps_api" / "vocab.py"
 SPECS = [
     ("StandardPass", "standard_PASS_ont_v_1.1.0.owl", "http://www.i2pm.net/standard-pass-ont#",
      "Standard PASS ontology"),
-    ("Alps", "ALPS_ont_v_0.9.0.owl", "http://www.imi.kit.edu/abstract-pass-ont#",
+    ("Alps", "ALPS_ont_v_0.9.1.owl", "http://www.imi.kit.edu/abstract-pass-ont#",
      "Abstract Layered PASS (ALPS) ontology"),
 ]
 

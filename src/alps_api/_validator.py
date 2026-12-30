@@ -192,7 +192,7 @@ class Validator:
                 continue
             self.report(Check.STRUCTURE, "unknown-class", Severity.WARNING, str(s),
                         f"{self.describe_iri(str(s))}: is typed {_jena_local_name(str(t))}, which Standard PASS 1.1.0 and"
-                        f" ALPS 0.9.0 do not define (in the namespace <{_namespace(str(t))}>)")
+                        f" ALPS 0.9.1 do not define (in the namespace <{_namespace(str(t))}>)")
 
     # ---------------------------------------------------------------- CONTRADICTIONS
 

@@ -5,7 +5,7 @@ A Python library to load, inspect, edit and save **subject-oriented process mode
 [Abstract Layered PASS ontology (ALPS_ONT)](https://github.com/MatthesElstermann/ALPS_ONT). It is the Python
 counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on [rdflib](https://rdflib.dev/).
 
-> **Version 1.2.0**, the counterpart of alps.java.api 1.2.0. It implements Standard PASS 1.1.0 and ALPS 0.9.0. It
+> **Version 1.2.0**, the counterpart of alps.java.api 1.2.0. It implements Standard PASS 1.1.0 and ALPS 0.9.0 (unreleased changes: 0.9.1). It
 > offers everything the Java library does: loading, inference, typed views, editing, saving, models on servers, merging,
 > validation, snapshots, and SiSi with its model check. All give exactly the Java library's results, on every model of
 > the shared conformance suite and on 30 real models, and statement for statement when editing (see
@@ -118,7 +118,7 @@ and rules are those of the Java library: what one reads from a model, the other 
   form keeps git diffs small, and a content hash tells whether two files hold the same model.
 - A command line to convert, compare and merge models without programming (see below).
 - `StandardPass` and `Alps` hold the IRIs of all ontology terms as strings.
-- Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.0 ontologies are bundled.
+- Two dependencies: rdflib and pySHACL. The Standard PASS 1.1.0 and ALPS 0.9.1 ontologies are bundled.
 - Safe with models from other people: files made to use up memory or to contact other computers are refused, see
   [SECURITY.md](https://github.com/I2PM/alps.python.api/blob/main/SECURITY.md).
 
