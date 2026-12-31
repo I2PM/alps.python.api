@@ -19,6 +19,14 @@ Changed:
 
 - The descriptions of the trigger transitions in the ALPS ontology no longer say that the origin must come before the
   target; that is the meaning of the precedence transitions, which are no longer called weaker than a trigger.
+- Models with mistakes are read the same way in all PASS libraries (FORMAT.md of alps.conformance, "Faulty elements"):
+  - An element with two unrelated types is read as the one that contains the other: process model, layer, subject, behavior,
+    state, transition, condition, message exchange, message, in this order.
+  - Of several values of a property only literals count, and the smallest text wins.
+  - A number is an optional sign and the digits 0-9, within 32 bits.
+
+  New here is only the rule for numbers: so far this library also read `1_000`, digits of other scripts and numbers beyond
+  32 bits.
 
 Fixed:
 

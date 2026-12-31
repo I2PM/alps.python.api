@@ -11,6 +11,7 @@ layers. When an element has several of the classes, the first kind in the enum's
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, TypeVar
@@ -32,6 +33,9 @@ _TIME_VALUES = tuple(URIRef(p) for p in (
     _SP.hasDayTimeDurationTimeOutTime, _SP.hasYearMonthDurationTimeOutTime, _SP.hasBusinessDayDurationTimeOutTime,
     _SP.hasDurationTimeOutTime, _SP.hasCalendarBasedFrequencyOrDate, _SP.hasTimeBasedReoccuranceFrequencyOrDate,
     _SP.hasReoccuranceFrequenyOrDate, _SP.hasTimeValue))
+#: A whole number, with the white space around it that JavaScript's trim removes (the same in all PASS libraries).
+_SPACE = r"[\t\n\x0b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*"
+_INTEGER = re.compile(f"{_SPACE}([+-]?)([0-9]+){_SPACE}")
 
 
 def _u(iri: str) -> URIRef:
@@ -333,11 +337,16 @@ class PassElement:
         return values[0] if values else None
 
     def _integer(self, prop: URIRef) -> int | None:
-        text = self._string(prop)
-        try:
-            return int(text.strip()) if text is not None else None
-        except ValueError:
+        # as in every PASS library: plain digits with an optional sign, in the range of a 32-bit integer
+        match = _INTEGER.fullmatch(self._string(prop) or "")
+        if match is None:
             return None
+        sign, digits = match.groups()
+        digits = digits.lstrip("0") or "0"
+        if len(digits) > 10:  # out of range, and Python refuses to read very long numbers
+            return None
+        number = int(sign + digits)
+        return number if -(2**31) <= number < 2**31 else None
 
     def _kind(self, kinds: type[Enum], fallback: Enum) -> Enum:
         for kind in kinds:
