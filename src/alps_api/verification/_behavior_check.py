@@ -34,7 +34,7 @@ _MAX_GROUP = 12
 #: More situations in one choice segment are not checked.
 _MAX_SITUATIONS = 100_000
 _NO_LIMIT = 2**31 - 1
-_INTEGER = re.compile(r"[+-]?\d+")
+_INTEGER = re.compile(r"[+-]?[0-9]+")
 _NONE = AlpsTransitionType.NONE
 
 

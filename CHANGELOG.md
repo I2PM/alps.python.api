@@ -14,6 +14,9 @@ Added:
 - The bundled ALPS ontology is version 0.9.1 (so far 0.9.0): `implements` also for messages, POL states and POL
   transitions; deadline timer transitions and time values determined at runtime; `hasInactiveGuardTriggerHandling` for guards of
   individual states. The new terms are constants; there are no typed accessors for them yet.
+- Validation rule `ignored-number`: a warning when a priority number, a maximum number of instances or a bound of a multi
+  send or receive has a value that is not read as a number (such as `1.0` or `many`), so that it does not get lost
+  unnoticed. `*` for an unlimited maximum or upper bound is fine.
 
 Changed:
 
@@ -26,7 +29,7 @@ Changed:
   - A number is an optional sign and the digits 0-9, within 32 bits.
 
   New here is only the rule for numbers: so far this library also read `1_000`, digits of other scripts and numbers beyond
-  32 bits.
+  32 bits. Texts with characters above U+FFFF are also ordered as in the other libraries.
 
 Fixed:
 

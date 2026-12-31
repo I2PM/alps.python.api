@@ -19,6 +19,7 @@ from .elements import (
     ConditionKind,
     MessageExchange,
     MessageSpecification,
+    ModelLayer,
     PassElement,
     ProcessModel,
     State,
@@ -121,6 +122,7 @@ class Validator:
             if Check.STRUCTURE in options.checks:
                 v.structure()
                 v.unknown_classes()
+                v.ignored_numbers()
             if Check.CONTRADICTIONS in options.checks:
                 v.contradictions()
             if Check.LINK_TYPES in options.checks:
@@ -193,6 +195,37 @@ class Validator:
             self.report(Check.STRUCTURE, "unknown-class", Severity.WARNING, str(s),
                         f"{self.describe_iri(str(s))}: is typed {_jena_local_name(str(t))}, which Standard PASS 1.1.0 and"
                         f" ALPS 0.9.1 do not define (in the namespace <{_namespace(str(t))}>)")
+
+    def ignored_numbers(self) -> None:
+        """Values that should be a number but are read as none, so that nobody loses a priority without noticing. The
+        Visio stencils write ``*`` for "unlimited", which is fine as a maximum or an upper bound."""
+        for e in self.doc.elements():
+            if isinstance(e, (ModelLayer, SubjectBehavior, Transition)):
+                self._check_number(e, StandardPass.hasPriorityNumber, unlimited_allowed=False)
+            elif isinstance(e, Subject):
+                self._check_number(e, StandardPass.hasMaximumSubjectInstanceRestriction, unlimited_allowed=True)
+            elif isinstance(e, TransitionCondition):
+                self._check_number(e, StandardPass.hasMultiSendLowerBound, unlimited_allowed=False)
+                self._check_number(e, StandardPass.hasMultiSendUpperBound, unlimited_allowed=True)
+                self._check_number(e, StandardPass.hasMultiReceiveLowerBound, unlimited_allowed=False)
+                self._check_number(e, StandardPass.hasMultiReceiveUpperBound, unlimited_allowed=True)
+
+    def _check_number(self, e: PassElement, property_iri: str, unlimited_allowed: bool) -> None:
+        prop = URIRef(property_iri)
+        if e._integer(prop) is not None or (unlimited_allowed and e._is_unlimited(prop)):
+            return
+        text = e._string(prop)
+        if text is not None:
+            value = f'"{text}"'
+        else:  # no literal: a link, or nothing at all
+            links = list(self.graph.objects(e.node, prop))
+            if not links:
+                return
+            iri = min((str(o) for o in links if isinstance(o, URIRef)), key=_utf16, default=None)
+            value = f"<{iri}>" if iri is not None else "a blank node"
+        self.report(Check.STRUCTURE, "ignored-number", Severity.WARNING, e,
+                    f"{_jena_local_name(property_iri)} is ignored: {value} is not a whole number in the digits 0-9 that"
+                    " fits into 32 bits")
 
     # ---------------------------------------------------------------- CONTRADICTIONS
 

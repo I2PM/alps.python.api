@@ -36,6 +36,7 @@ _TIME_VALUES = tuple(URIRef(p) for p in (
 #: A whole number, with the white space around it that JavaScript's trim removes (the same in all PASS libraries).
 _SPACE = r"[\t\n\x0b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*"
 _INTEGER = re.compile(f"{_SPACE}([+-]?)([0-9]+){_SPACE}")
+_UNLIMITED = re.compile(rf"{_SPACE}\*{_SPACE}")
 
 
 def _u(iri: str) -> URIRef:
@@ -209,8 +210,8 @@ class PassElement:
 
     def values(self, property_iri: str) -> list[str]:
         """The lexical forms of all literal values of a property, e.g. a SimpleSim duration."""
-        return sorted(str(o) for o in self._graph().objects(self._node, URIRef(property_iri))
-                      if isinstance(o, Literal))
+        return sorted((str(o) for o in self._graph().objects(self._node, URIRef(property_iri))
+                       if isinstance(o, Literal)), key=utf16_key)
 
     def value(self, property_iri: str) -> str | None:
         values = self.values(property_iri)
@@ -222,7 +223,7 @@ class PassElement:
         for p, o in self._doc.raw_graph.predicate_objects(self._node):
             if isinstance(o, Literal):
                 result.setdefault(str(p), []).append(str(o))
-        return {p: sorted(v) for p, v in sorted(result.items())}
+        return {p: sorted(v, key=utf16_key) for p, v in sorted(result.items())}
 
     def related(self, property_iri: str) -> list[PassElement]:
         """The elements this element points to with a property (in either stated direction)."""
@@ -333,8 +334,8 @@ class PassElement:
         return sorted({e for lst in lists for e in lst}, key=by_iri)
 
     def _string(self, prop: URIRef) -> str | None:
-        values = sorted(str(o) for o in self._graph().objects(self._node, prop) if isinstance(o, Literal))
-        return values[0] if values else None
+        values = (str(o) for o in self._graph().objects(self._node, prop) if isinstance(o, Literal))
+        return min(values, key=utf16_key, default=None)
 
     def _integer(self, prop: URIRef) -> int | None:
         # as in every PASS library: plain digits with an optional sign, in the range of a 32-bit integer
@@ -347,6 +348,10 @@ class PassElement:
             return None
         number = int(sign + digits)
         return number if -(2**31) <= number < 2**31 else None
+
+    def _is_unlimited(self, prop: URIRef) -> bool:
+        """Whether the value is ``*``, with white space around it as for a number."""
+        return _UNLIMITED.fullmatch(self._string(prop) or "") is not None
 
     def _kind(self, kinds: type[Enum], fallback: Enum) -> Enum:
         for kind in kinds:
