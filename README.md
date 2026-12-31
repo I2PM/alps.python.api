@@ -10,8 +10,8 @@ counterpart of [alps.java.api](https://github.com/I2PM/alps.java.api), built on 
 > validation, snapshots, and SiSi with its model check. All give exactly the Java library's results, on every model of
 > the shared conformance suite and on 30 real models, and statement for statement when editing (see
 > [Same results as alps.java.api](#same-results-as-alpsjavaapi) for the few differences of the platform). Within
-> version 1, everything except `alps_api.sisi` keeps its compatibility: minor versions only add to the API. SiSi is
-> experimental, like its Java port, and may still change. See [CHANGELOG.md](https://github.com/I2PM/alps.python.api/blob/main/CHANGELOG.md).
+> version 1, everything except `alps_api.sisi` and `alps_api.verification` keeps its compatibility: minor versions only add
+> to the API. Both are experimental, like their Java counterparts, and may still change. See [CHANGELOG.md](https://github.com/I2PM/alps.python.api/blob/main/CHANGELOG.md).
 
 **New to the library?** Three short tutorials:
 
@@ -331,6 +331,35 @@ results differ in Python: number formatting and rounding, `Double.parseDouble`, 
 with NaN, and `DoubleStream.sum`'s compensated summation. On Example5 the results also match what Visio SiSi saved in
 the drawing.
 
+## Verification: does a model keep its specification?
+
+`alps_api.verification` checks whether a model keeps the rules of the abstract model it implements: which subjects,
+messages and states must be there, and what must come before or after what. It is **experimental**, the counterpart of the
+Java module alps-verification 0.1.0-SNAPSHOT, and may still change with it.
+
+```python
+from alps_api import PassDocument, verification
+
+spec = verification.choose(PassDocument.load("specification.owl"))      # with several models: choose(doc, "name")
+impl = verification.choose(PassDocument.load("implementation.owl"))
+report = verification.verify(spec, impl)                                # also mode=verification.Mode.STRICT
+print(report)                                                           # or report.to_json()
+for finding in report.findings_of(verification.Severity.ERROR):
+    print(finding.rule, finding.message, finding.path)                  # path: an example run
+```
+
+What implements what is taken only from `abstract-pass-ont:implements`, messages from `rdfs:subClassOf`.
+`verification.verify_all` checks against several specifications, which may implement each other. All extension layers of a
+model apply together; `without_layers` leaves some out. The result is *valid*, *not valid* or *not fully checked*, if the
+model uses something that is not supported yet.
+
+On the command line: `alps-verification specification.owl [further specifications] implementation.owl [--spec-model name]
+[--impl-model name] [--without-layer name] [--strict] [--json]` (or `python -m alps_api.verification ...`). The exit code
+is 0 for valid, 1 for not valid, 3 for not fully checked, and 2 for wrong arguments or an unreadable file.
+
+The reports are the same as the Java module's, checked with the shared cases in `verification/cases` of the conformance
+suite.
+
 ## Design
 
 | Module | Purpose |
@@ -346,6 +375,7 @@ the drawing.
 | `alps_api.validation` | `ValidationOptions`, `ValidationReport`, `ValidationIssue`, `Check`, `Severity` |
 | `alps_api.snapshot` | `ProcessSnapshot` and its element snapshots |
 | `alps_api.sisi` | SiSi: `run`, `model_check`, `SiSiSettings`, the results and `reports` (experimental) |
+| `alps_api.verification` | `verify`, `verify_all`, `choose`, `Mode`, the report and its findings (experimental) |
 | `alps_api._canonical`, `_inference`, `_validator`, `_http`, `_iri_repair`, `_iri_split`, `_java_charsets`, `_lang_tags`, `_jsonld_repair`, `_limits`, `_literal_check`, `_literal_lines`, `_recursion` | Internal |
 
 As in Java, the graph is the single source of truth (`doc.raw_graph` holds exactly the document's statements,

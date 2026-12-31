@@ -35,6 +35,7 @@ dependencies = [
 [project.scripts]
 alps = "alps_api.cli:main"
 alps-sisi = "alps_api.sisi.__main__:main"
+alps-verification = "alps_api.verification.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

@@ -4,6 +4,10 @@
 
 Added:
 
+- `alps_api.verification` and the command `alps-verification` check whether a model keeps the rules of the abstract model
+  (specification) it implements, also against several specifications and with extension layers left out. It is the
+  counterpart of the Java module alps-verification 0.1.0-SNAPSHOT, gives the same reports, and is experimental like it:
+  its rules and its API may still change.
 - The ALPS ontology has the property `additionalGuardsAllowed` (true or false, default true) for states, behaviors and
   subjects: with false, a specification forbids an implementing model to add guards that can interrupt them. The
   constant is `Alps.additionalGuardsAllowed` (in `alps_api.vocab`).
